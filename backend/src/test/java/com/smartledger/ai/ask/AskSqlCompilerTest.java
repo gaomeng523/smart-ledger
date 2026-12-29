@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -45,6 +46,30 @@ class AskSqlCompilerTest {
         assertThat(compiler.compile("""
                 {"mode":"AGGREGATE","categoryCodes":["MEDICAL"],"exactCategory":true}
                 """).params()).containsEntry("categories", List.of("MEDICAL"));
+    }
+
+    @Test
+    void preservesThresholdsAndDistinguishesStrictFromInclusiveComparisons() {
+        var lower = compiler.compile("""
+                {"mode":"AGGREGATE","metric":"COUNT","minAmount":120,"minExclusive":true,"maxAmount":200}
+                """);
+        assertThat(lower.sql()).contains("amount > :minAmount", "amount <= :maxAmount");
+        assertThat(lower.params()).containsEntry("minAmount", new BigDecimal("120"));
+        var upper = compiler.compile("""
+                {"mode":"AGGREGATE","minAmount":30,"maxAmount":120,"maxExclusive":true}
+                """);
+        assertThat(upper.sql()).contains("amount >= :minAmount", "amount < :maxAmount");
+        assertThat(compiler.compile("""
+                {"mode":"AGGREGATE","minAmount":120,"maxAmount":120}
+                """).sql()).contains("amount >= :minAmount", "amount <= :maxAmount");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"minExclusive\":true", "\"maxExclusive\":true",
+            "\"minAmount\":120,\"maxAmount\":120,\"minExclusive\":true",
+            "\"minAmount\":120,\"maxAmount\":120,\"maxExclusive\":true"})
+    void rejectsMissingOrConflictingThresholds(String filter) {
+        assertThrows(BizException.class, () -> compiler.compile("{\"mode\":\"AGGREGATE\"," + filter + "}"));
     }
 
     @ParameterizedTest

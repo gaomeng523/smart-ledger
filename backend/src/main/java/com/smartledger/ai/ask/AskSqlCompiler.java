@@ -153,15 +153,22 @@ public class AskSqlCompiler {
         }
         BigDecimal min = intent.minAmount();
         BigDecimal max = intent.maxAmount();
-        require(min == null || max == null || min.compareTo(max) <= 0);
+        boolean minExclusive = Boolean.TRUE.equals(intent.minExclusive());
+        boolean maxExclusive = Boolean.TRUE.equals(intent.maxExclusive());
+        require(!minExclusive || min != null);
+        require(!maxExclusive || max != null);
+        if (min != null && max != null) {
+            int order = min.compareTo(max);
+            require(order < 0 || (order == 0 && !minExclusive && !maxExclusive));
+        }
         if (min != null) {
             requireAmount(min);
-            filters.add("amount >= :minAmount");
+            filters.add(minExclusive ? "amount > :minAmount" : "amount >= :minAmount");
             params.put("minAmount", min);
         }
         if (max != null) {
             requireAmount(max);
-            filters.add("amount <= :maxAmount");
+            filters.add(maxExclusive ? "amount < :maxAmount" : "amount <= :maxAmount");
             params.put("maxAmount", max);
         }
         return filters;

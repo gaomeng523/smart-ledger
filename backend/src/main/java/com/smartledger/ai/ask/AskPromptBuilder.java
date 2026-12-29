@@ -41,7 +41,11 @@ public class AskPromptBuilder {
                 ranges 为日期区间数组，每项含 start 和 end（yyyy-MM-dd）。对比必须两段，按提问顺序；
                 其他模式最多一段，未指定时间可省略。最近三个月用一个连续区间。
                 categoryCodes、payChannelCodes 是编码数组，一级分类会自动包含子类，精确匹配才用 exactCategory=true。
-                “除了/不算”设置 excludeCategories=true。keyword 为备注关键词，minAmount/maxAmount 为金额上下限。
+                “除了/不算”设置 excludeCategories=true。keyword 为备注关键词。
+                minAmount/maxAmount 是金额下限/上限，填原始金额，默认包含边界，不自行增减金额。
+                “超过、大于、高于”用 minAmount 并设置 minExclusive=true；“至少、不低于”只填 minAmount。
+                “少于、小于、低于”用 maxAmount 并设置 maxExclusive=true；“至多、不超过”只填 maxAmount。
+                例：超过80元且不超过200元的支出有几笔 {"mode":"AGGREGATE","metric":"COUNT","billType":0,"minAmount":80,"minExclusive":true,"maxAmount":200}
                 GROUP 必填 groupBy：MONTH、DAY、CATEGORY、PARENT_CATEGORY（一级分类）、CHANNEL。其他模式不要填。
                 GROUP 按统计值、DETAIL 按金额排序，direction 为 DESC（默认）或 ASC，limit 为正整数。
                 例：最贵一笔支出明细 {"mode":"DETAIL","billType":0,"limit":1}

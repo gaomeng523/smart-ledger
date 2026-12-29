@@ -9,7 +9,8 @@ import java.util.List;
 public record AskQueryIntent(Mode mode, Metric metric, Integer billType, List<Range> ranges,
                              List<String> categoryCodes, Boolean exactCategory, Boolean excludeCategories,
                              List<String> payChannelCodes, String keyword, BigDecimal minAmount,
-                             BigDecimal maxAmount, Dimension groupBy, Direction direction, Integer limit) {
+                             BigDecimal maxAmount, Boolean minExclusive, Boolean maxExclusive,
+                             Dimension groupBy, Direction direction, Integer limit) {
 
     public enum Mode { AGGREGATE, GROUP, COMPARE, DETAIL }
 
