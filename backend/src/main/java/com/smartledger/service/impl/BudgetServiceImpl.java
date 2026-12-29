@@ -24,6 +24,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.smartledger.common.util.AggregateValues.toDecimal;
+
 /**
  * 预算应用服务实现。已用金额按「record_date 落在本月、bill_type=0」聚合。
  */
@@ -31,7 +33,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class BudgetServiceImpl implements BudgetService {
 
-    private static final BigDecimal DEFAULT_WARN_RATIO = new BigDecimal("0.80");
     private static final BigDecimal MIN_WARN_RATIO = new BigDecimal("0.50");
     private static final BigDecimal MAX_WARN_RATIO = new BigDecimal("1.00");
     private static final BigDecimal HUNDRED = new BigDecimal("100");
@@ -51,23 +52,16 @@ public class BudgetServiceImpl implements BudgetService {
         }
         BigDecimal warnRatio = normalizeWarnRatio(request.getWarnRatio());
 
-        Budget budget = budgetMapper.selectOne(new LambdaQueryWrapper<Budget>()
-                .eq(Budget::getOpenid, openid)
-                .eq(Budget::getBudgetMonth, month)
-                .eq(Budget::getCategoryCode, categoryCode));
-        if (budget == null) {
-            budget = new Budget();
-            budget.setOpenid(openid);
-            budget.setBudgetMonth(month);
-            budget.setCategoryCode(categoryCode);
-            budget.setStatus(1);
-        }
+        Budget budget = new Budget();
+        budget.setOpenid(openid);
+        budget.setBudgetMonth(month);
+        budget.setCategoryCode(categoryCode);
         budget.setAmount(request.getAmount());
         budget.setWarnRatio(warnRatio);
-        if (budget.getId() == null) {
-            budgetMapper.insert(budget);
-        } else {
-            budgetMapper.updateById(budget);
+        // MySQL 返回 1 表示插入、2 表示更新、0 表示值未改变
+        int rows = budgetMapper.upsert(budget);
+        if (rows < 0 || rows > 2) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "预算保存失败");
         }
         return get(openid, month);
     }
@@ -84,24 +78,29 @@ public class BudgetServiceImpl implements BudgetService {
                 .eq(Budget::getBudgetMonth, targetMonth)
                 .eq(Budget::getStatus, 1));
 
+        BudgetDTO dto = new BudgetDTO();
         BigDecimal totalBudget = BigDecimal.ZERO;
         for (Budget budget : budgets) {
             if (TOTAL_CATEGORY.equals(budget.getCategoryCode())) {
                 totalBudget = budget.getAmount();
+                dto.setTotalWarnRatio(normalizeWarnRatio(budget.getWarnRatio()));
             }
         }
 
-        // 已用：按分类聚合的支出
+        // 1. 每笔支出同时计入本级和父级预算，总支出只累计一次。
+        Map<String, String> parentOf = dictService.categoryParentMap();
         Map<String, BigDecimal> usedByCategory = new HashMap<>();
         BigDecimal totalUsed = BigDecimal.ZERO;
         for (Map<String, Object> row : billMapper.selectCategoryStat(openid, 0, start, end)) {
             String code = String.valueOf(row.get("categoryCode"));
             BigDecimal amount = toDecimal(row.get("amount"));
-            usedByCategory.put(code, amount);
+            for (String budgetCode : BudgetCategories.covering(code, parentOf)) {
+                usedByCategory.merge(budgetCode, amount, BigDecimal::add);
+            }
             totalUsed = totalUsed.add(amount);
         }
 
-        BudgetDTO dto = new BudgetDTO();
+        // 2. 总预算和分类预算各自使用保存的预警比例。
         dto.setMonth(targetMonth);
         dto.setTotalBudget(totalBudget);
         dto.setTotalUsed(totalUsed);
@@ -122,7 +121,7 @@ public class BudgetServiceImpl implements BudgetService {
             item.setUsed(used);
             item.setRemain(budget.getAmount().subtract(used));
             item.setUsedRatio(ratio(used, budget.getAmount()));
-            item.setWarnRatio(budget.getWarnRatio());
+            item.setWarnRatio(normalizeWarnRatio(budget.getWarnRatio()));
             dto.getItems().add(item);
         }
         return dto;
@@ -138,25 +137,19 @@ public class BudgetServiceImpl implements BudgetService {
         if (!openid.equals(budget.getOpenid())) {
             throw new BizException(ErrorCode.FORBIDDEN, "无权操作该预算");
         }
-        budgetMapper.deleteById(budgetId);
+        if (budgetMapper.delete(new LambdaQueryWrapper<Budget>()
+                .eq(Budget::getId, budgetId).eq(Budget::getOpenid, openid)) != 1) {
+            throw new BizException(ErrorCode.NOT_FOUND, "预算不存在");
+        }
     }
 
     private String normalizeMonth(String month) {
-        if (!StringUtils.hasText(month)) {
-            return DateUtils.formatMonth(YearMonth.now());
-        }
-        String trimmed = month.trim();
-        try {
-            YearMonth.parse(trimmed);
-        } catch (Exception e) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "月份格式应为 yyyy-MM");
-        }
-        return trimmed;
+        return DateUtils.formatMonth(DateUtils.parseMonth(month));
     }
 
     private BigDecimal normalizeWarnRatio(BigDecimal warnRatio) {
         if (warnRatio == null) {
-            return DEFAULT_WARN_RATIO;
+            return BudgetDTO.DEFAULT_WARN_RATIO;
         }
         if (warnRatio.compareTo(MIN_WARN_RATIO) < 0) {
             return MIN_WARN_RATIO;
@@ -173,15 +166,5 @@ public class BudgetServiceImpl implements BudgetService {
         }
         return used.multiply(HUNDRED).divide(total, 2, RoundingMode.HALF_UP)
                 .divide(HUNDRED, 4, RoundingMode.HALF_UP);
-    }
-
-    private BigDecimal toDecimal(Object value) {
-        if (value == null) {
-            return BigDecimal.ZERO;
-        }
-        if (value instanceof BigDecimal decimal) {
-            return decimal;
-        }
-        return new BigDecimal(value.toString());
     }
 }

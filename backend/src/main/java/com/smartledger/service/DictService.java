@@ -14,11 +14,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -35,131 +35,101 @@ public class DictService {
     private final CategoryMapper categoryMapper;
     private final PayChannelMapper payChannelMapper;
 
-    private final Cache<String, List<DictItemDTO>> channelCache = Caffeine.newBuilder()
+    private final Cache<String, Snapshot> cache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(10))
-            .maximumSize(4)
+            .maximumSize(1)
             .build();
 
-    private final Cache<String, List<DictItemDTO>> categoryCache = Caffeine.newBuilder()
-            .expireAfterWrite(Duration.ofMinutes(10))
-            .maximumSize(4)
-            .build();
+    /** 列表、树及索引同时发布，嵌套节点也不可修改。 */
+    public record Snapshot(List<DictItemDTO> channels, List<DictItemDTO> categories,
+                           List<CategoryNodeDTO> tree, Map<String, DictItemDTO> channelIndex,
+                           Map<String, DictItemDTO> categoryIndex, Map<String, String> channelNames,
+                           Map<String, String> categoryNames, Map<String, String> parents) {
+    }
 
-    /** 全部启用的支付渠道 */
+    public Snapshot snapshot() {
+        return cache.get(ALL_KEY, key -> loadSnapshot());
+    }
+
+    private Snapshot loadSnapshot() {
+        // 1. 统一读取启用项，保留原有字典顺序。
+        List<DictItemDTO> channels = payChannelMapper.selectList(new LambdaQueryWrapper<PayChannel>()
+                        .eq(PayChannel::getStatus, 1).orderByAsc(PayChannel::getSortNo)).stream()
+                .map(c -> new DictItemDTO(c.getCode(), c.getName(), null, c.getSortNo(), null, null, null))
+                .toList();
+        List<DictItemDTO> categories = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
+                        .eq(Category::getStatus, 1).orderByAsc(Category::getBillType)
+                        .orderByAsc(Category::getLevel).orderByAsc(Category::getSortNo)).stream()
+                .map(c -> new DictItemDTO(c.getCode(), c.getName(), c.getBillType(), c.getSortNo(),
+                        c.getParentCode(), c.getLevel() == null ? 1 : c.getLevel(), c.getIcon()))
+                .toList();
+
+        // 2. 树和各类映射每个缓存周期只构建一次。
+        Map<String, List<DictItemDTO>> children = categories.stream().filter(item -> !isLevel1(item))
+                .filter(item -> item.getParentCode() != null)
+                .collect(Collectors.groupingBy(DictItemDTO::getParentCode, Collectors.toUnmodifiableList()));
+        List<CategoryNodeDTO> tree = categories.stream().filter(this::isLevel1)
+                .map(item -> new CategoryNodeDTO(item.getCode(), item.getName(), item.getBillType(), item.getIcon(),
+                        children.getOrDefault(item.getCode(), List.of()))).toList();
+        return new Snapshot(channels, categories, tree, index(channels, Function.identity()),
+                index(categories, Function.identity()), index(channels, DictItemDTO::getName),
+                index(categories, DictItemDTO::getName),
+                index(categories, item -> item.getParentCode() == null ? item.getCode() : item.getParentCode()));
+    }
+
+    private <T> Map<String, T> index(List<DictItemDTO> items, Function<DictItemDTO, T> value) {
+        Map<String, T> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        items.forEach(item -> result.putIfAbsent(item.getCode(), value.apply(item)));
+        return Collections.unmodifiableMap(result);
+    }
+
     public List<DictItemDTO> listChannels() {
-        return channelCache.get(ALL_KEY, k -> {
-            List<PayChannel> list = payChannelMapper.selectList(new LambdaQueryWrapper<PayChannel>()
-                    .eq(PayChannel::getStatus, 1)
-                    .orderByAsc(PayChannel::getSortNo));
-            return list.stream()
-                    .map(c -> new DictItemDTO(c.getCode(), c.getName(), null, c.getSortNo(), null, null, null))
-                    .collect(Collectors.toList());
-        });
+        return snapshot().channels();
     }
 
-    /** 全部启用的分类（先一级后二级） */
     public List<DictItemDTO> listCategories() {
-        return categoryCache.get(ALL_KEY, k -> {
-            List<Category> list = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
-                    .eq(Category::getStatus, 1)
-                    .orderByAsc(Category::getBillType)
-                    .orderByAsc(Category::getLevel)
-                    .orderByAsc(Category::getSortNo));
-            return list.stream()
-                    .map(c -> new DictItemDTO(
-                            c.getCode(),
-                            c.getName(),
-                            c.getBillType(),
-                            c.getSortNo(),
-                            c.getParentCode(),
-                            c.getLevel() == null ? 1 : c.getLevel(),
-                            c.getIcon()))
-                    .collect(Collectors.toList());
-        });
+        return snapshot().categories();
     }
 
-    /** 两级分类树（一级 + 其下二级） */
     public List<CategoryNodeDTO> categoryTree() {
-        List<DictItemDTO> all = listCategories();
-        Map<String, CategoryNodeDTO> parents = new LinkedHashMap<>();
-
-        for (DictItemDTO item : all) {
-            if (isLevel1(item)) {
-                CategoryNodeDTO node = new CategoryNodeDTO();
-                node.setCode(item.getCode());
-                node.setName(item.getName());
-                node.setBillType(item.getBillType());
-                node.setIcon(item.getIcon());
-                node.setChildren(new ArrayList<>());
-                parents.put(item.getCode(), node);
-            }
-        }
-        for (DictItemDTO item : all) {
-            if (!isLevel1(item)) {
-                CategoryNodeDTO parent = parents.get(item.getParentCode());
-                if (parent != null) {
-                    parent.getChildren().add(item);
-                }
-            }
-        }
-        return new ArrayList<>(parents.values());
+        return snapshot().tree();
     }
 
-    /** code -> 所属一级分类 code（一级自分） */
     public Map<String, String> categoryParentMap() {
-        return listCategories().stream()
-                .collect(Collectors.toMap(
-                        DictItemDTO::getCode,
-                        item -> item.getParentCode() == null ? item.getCode() : item.getParentCode(),
-                        (a, b) -> a));
+        return snapshot().parents();
     }
 
     public DictResponse getAll() {
+        Snapshot current = snapshot();
         DictResponse response = new DictResponse();
-        response.setChannels(listChannels());
-        response.setCategories(listCategories());
-        response.setCategoryTree(categoryTree());
+        response.setChannels(current.channels());
+        response.setCategories(current.categories());
+        response.setCategoryTree(current.tree());
         return response;
     }
 
-    /** code -> 渠道名 */
     public Map<String, String> channelNameMap() {
-        return listChannels().stream()
-                .collect(Collectors.toMap(DictItemDTO::getCode, DictItemDTO::getName, (a, b) -> a));
+        return snapshot().channelNames();
     }
 
-    /** code -> 分类名 */
     public Map<String, String> categoryNameMap() {
-        return listCategories().stream()
-                .collect(Collectors.toMap(DictItemDTO::getCode, DictItemDTO::getName, (a, b) -> a));
+        return snapshot().categoryNames();
     }
 
     public String channelName(String code) {
-        return channelNameMap().getOrDefault(code, code);
+        return code == null ? null : channelNameMap().getOrDefault(code, code);
     }
 
     public String categoryName(String code) {
-        return categoryNameMap().getOrDefault(code, code);
+        return code == null ? null : categoryNameMap().getOrDefault(code, code);
     }
 
     public DictItemDTO getChannel(String code) {
-        if (code == null) {
-            return null;
-        }
-        return listChannels().stream()
-                .filter(item -> code.equalsIgnoreCase(item.getCode()))
-                .findFirst()
-                .orElse(null);
+        return code == null ? null : snapshot().channelIndex().get(code);
     }
 
     public DictItemDTO getCategory(String code) {
-        if (code == null) {
-            return null;
-        }
-        return listCategories().stream()
-                .filter(item -> code.equalsIgnoreCase(item.getCode()))
-                .findFirst()
-                .orElse(null);
+        return code == null ? null : snapshot().categoryIndex().get(code);
     }
 
     /** 按名称或编码匹配渠道，用于 AI 结果归一化 */
@@ -203,8 +173,7 @@ public class DictService {
 
     /** 清空缓存（字典维护后调用） */
     public void evictAll() {
-        channelCache.invalidateAll();
-        categoryCache.invalidateAll();
+        cache.invalidateAll();
     }
 
     private boolean isLevel1(DictItemDTO item) {

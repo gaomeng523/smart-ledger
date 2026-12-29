@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
@@ -44,6 +45,7 @@ public class SavingsGoal {
     private Integer status;
 
     /** 0 正常 1 删除（逻辑删除，由 MyBatis-Plus 全局配置接管） */
+    @TableLogic
     private Integer deleted;
 
     @TableField(fill = FieldFill.INSERT)

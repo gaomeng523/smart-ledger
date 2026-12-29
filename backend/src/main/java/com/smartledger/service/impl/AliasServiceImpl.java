@@ -1,18 +1,20 @@
 package com.smartledger.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.smartledger.ai.parse.ParseResultCache;
 import com.smartledger.common.enums.ErrorCode;
 import com.smartledger.common.exception.BizException;
 import com.smartledger.dto.request.AliasSaveRequest;
 import com.smartledger.dto.request.AliasUpdateRequest;
 import com.smartledger.dto.response.AliasDTO;
 import com.smartledger.dto.response.AliasResolveDTO;
-import com.smartledger.dto.response.DictItemDTO;
 import com.smartledger.entity.AliasDict;
 import com.smartledger.mapper.AliasDictMapper;
 import com.smartledger.service.AliasService;
+import com.smartledger.service.BillReferenceValidator;
 import com.smartledger.service.DictService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -32,12 +34,14 @@ public class AliasServiceImpl implements AliasService {
 
     private final AliasDictMapper aliasDictMapper;
     private final DictService dictService;
+    private final BillReferenceValidator references;
+    private final ParseResultCache parseCache;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AliasDTO create(String openid, AliasSaveRequest request) {
         String keyword = request.getKeyword().trim();
-        validateTarget(request.getTargetType(), request.getTargetCode());
+        String target = validateTarget(request.getTargetType(), request.getTargetCode());
         if (existsKeyword(openid, keyword, null)) {
             throw new BizException(ErrorCode.PARAM_ERROR, "该别名已存在");
         }
@@ -46,10 +50,15 @@ public class AliasServiceImpl implements AliasService {
         alias.setOpenid(openid);
         alias.setKeyword(keyword);
         alias.setTargetType(request.getTargetType());
-        alias.setTargetCode(request.getTargetCode());
+        alias.setTargetCode(target);
         alias.setHitCount(0);
         alias.setStatus(1);
-        aliasDictMapper.insert(alias);
+        try {
+            aliasDictMapper.insert(alias);
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "该别名已存在");
+        }
+        parseCache.invalidateAfterCommit(openid);
         return toDTO(alias);
     }
 
@@ -68,22 +77,33 @@ public class AliasServiceImpl implements AliasService {
     public void update(String openid, AliasUpdateRequest request) {
         AliasDict alias = requireOwned(openid, request.getAliasId());
         String keyword = request.getKeyword().trim();
-        validateTarget(request.getTargetType(), request.getTargetCode());
+        String target = validateTarget(request.getTargetType(), request.getTargetCode());
         if (existsKeyword(openid, keyword, alias.getId())) {
             throw new BizException(ErrorCode.PARAM_ERROR, "该别名已存在");
         }
 
         alias.setKeyword(keyword);
         alias.setTargetType(request.getTargetType());
-        alias.setTargetCode(request.getTargetCode());
-        aliasDictMapper.updateById(alias);
+        alias.setTargetCode(target);
+        try {
+            if (aliasDictMapper.edit(alias) != 1) {
+                throw new BizException(ErrorCode.NOT_FOUND, "别名不存在");
+            }
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "该别名已存在");
+        }
+        parseCache.invalidateAfterCommit(openid);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(String openid, Long aliasId) {
         requireOwned(openid, aliasId);
-        aliasDictMapper.deleteById(aliasId);
+        if (aliasDictMapper.delete(new LambdaQueryWrapper<AliasDict>()
+                .eq(AliasDict::getId, aliasId).eq(AliasDict::getOpenid, openid)) != 1) {
+            throw new BizException(ErrorCode.NOT_FOUND, "别名不存在");
+        }
+        parseCache.invalidateAfterCommit(openid);
     }
 
     @Override
@@ -110,25 +130,20 @@ public class AliasServiceImpl implements AliasService {
         if (!hits.isEmpty()) {
             result.setHitCount(hits.size());
             for (AliasDict alias : hits) {
-                alias.setHitCount(alias.getHitCount() == null ? 1 : alias.getHitCount() + 1);
-                aliasDictMapper.updateById(alias);
+                if (aliasDictMapper.incrementHit(alias.getId(), openid) != 1) {
+                    throw new BizException(ErrorCode.NOT_FOUND, "别名已失效");
+                }
             }
         }
         return result;
     }
 
-    private void validateTarget(Integer targetType, String targetCode) {
+    private String validateTarget(Integer targetType, String targetCode) {
         if (targetType == null || (targetType != TARGET_TYPE_CATEGORY && targetType != TARGET_TYPE_CHANNEL)) {
             throw new BizException(ErrorCode.PARAM_ERROR, "映射目标类型非法");
         }
-        if (targetType == TARGET_TYPE_CATEGORY) {
-            DictItemDTO category = dictService.getCategory(targetCode);
-            if (category == null) {
-                throw new BizException(ErrorCode.PARAM_ERROR, "分类不存在: " + targetCode);
-            }
-        } else if (dictService.getChannel(targetCode) == null) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "支付渠道不存在: " + targetCode);
-        }
+        return targetType == TARGET_TYPE_CATEGORY
+                ? references.category(targetCode, null) : references.channel(targetCode);
     }
 
     private boolean existsKeyword(String openid, String keyword, Long excludeId) {

@@ -1,4 +1,4 @@
-package com.smartledger.common.util;
+package com.smartledger.service;
 
 import com.smartledger.config.JwtProperties;
 import io.jsonwebtoken.Claims;

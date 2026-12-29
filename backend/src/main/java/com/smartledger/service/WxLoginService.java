@@ -5,14 +5,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartledger.common.enums.ErrorCode;
 import com.smartledger.common.exception.BizException;
-import com.smartledger.common.util.JwtTokenProvider;
 import com.smartledger.config.WxProperties;
 import com.smartledger.dto.request.WxLoginRequest;
 import com.smartledger.dto.response.LoginResponse;
 import com.smartledger.entity.User;
 import com.smartledger.mapper.UserMapper;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.env.Environment;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
@@ -26,6 +27,7 @@ import java.util.HexFormat;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class WxLoginService {
 
     private final RestClient wxRestClient;
@@ -33,39 +35,43 @@ public class WxLoginService {
     private final UserMapper userMapper;
     private final JwtTokenProvider jwtTokenProvider;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
 
-    public WxLoginService(@Qualifier("wxRestClient") RestClient wxRestClient,
-                          WxProperties wxProperties,
-                          UserMapper userMapper,
-                          JwtTokenProvider jwtTokenProvider,
-                          ObjectMapper objectMapper) {
-        this.wxRestClient = wxRestClient;
-        this.wxProperties = wxProperties;
-        this.userMapper = userMapper;
-        this.jwtTokenProvider = jwtTokenProvider;
-        this.objectMapper = objectMapper;
-    }
-
-    public LoginResponse  login(WxLoginRequest request) {
+    public LoginResponse login(WxLoginRequest request) {
+        // 1. 解析微信身份，生产环境即使绕过启动校验也禁止模拟登录
         String openid = resolveOpenid(request.getCode());
+        User user = findUser(openid);
 
-        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getOpenid, openid));
-
+        // 2. 首次登录由 uk_openid 仲裁，并发插入失败后回读已提交的用户
         boolean isNewUser = false;
         if (user == null) {
             user = new User();
             user.setOpenid(openid);
             user.setNickname(request.getNickname());
             user.setStatus(1);
-            userMapper.insert(user);
-            isNewUser = true;
-        } else if (StringUtils.hasText(request.getNickname())
-                && !request.getNickname().equals(user.getNickname())) {
-            user.setNickname(request.getNickname());
-            userMapper.updateById(user);
+            try {
+                userMapper.insert(user);
+                isNewUser = true;
+            } catch (DuplicateKeyException e) {
+                user = findUser(openid);
+                if (user == null) {
+                    throw e;
+                }
+            }
         }
 
+        // 3. 先检查账号状态，再更新昵称，避免覆盖并发停用操作
+        if (user.getStatus() != null && user.getStatus() == 0) {
+            throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
+        }
+        if (StringUtils.hasText(request.getNickname()) && !request.getNickname().equals(user.getNickname())) {
+            User patch = new User();
+            patch.setId(user.getId());
+            patch.setNickname(request.getNickname());
+            userMapper.updateById(patch);
+        }
+
+        // 4. 仅为通过状态校验的用户签发 JWT
         LoginResponse response = new LoginResponse();
         response.setToken(jwtTokenProvider.createToken(openid));
         response.setIsNewUser(isNewUser);
@@ -73,12 +79,17 @@ public class WxLoginService {
         return response;
     }
 
+    private User findUser(String openid) {
+        return userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getOpenid, openid));
+    }
+
     private String resolveOpenid(String code) {
         if (wxProperties.isMockEnabled()) {
+            if (environment.matchesProfiles("prod")) {
+                throw new BizException(ErrorCode.FORBIDDEN, "生产环境禁止模拟登录");
+            }
             // 本地开发：无真实小程序凭据时，用 code 派生稳定的 mock openid
-            String openid = "mock_" + md5(code).substring(0, 20);
-            log.warn("微信登录处于 mock 模式，生成的 openid={}", openid);
-            return openid;
+            return "mock_" + md5(code).substring(0, 20);
         }
         if (!StringUtils.hasText(wxProperties.getAppId()) || !StringUtils.hasText(wxProperties.getAppSecret())) {
             throw new BizException(ErrorCode.WX_LOGIN_FAILED, "未配置微信 AppId / AppSecret");
@@ -98,15 +109,15 @@ public class WxLoginService {
             int errcode = root.path("errcode").asInt(0);
             String openid = root.path("openid").asText(null);
             if (errcode != 0 || !StringUtils.hasText(openid)) {
-                String errmsg = root.path("errmsg").asText("未知错误");
-                log.warn("code2Session 失败: errcode={}, errmsg={}", errcode, errmsg);
-                throw new BizException(ErrorCode.WX_LOGIN_FAILED, "微信登录失败: " + errmsg);
+                log.warn("code2Session 失败: errcode={}", errcode);
+                throw new BizException(ErrorCode.WX_LOGIN_FAILED);
             }
             return openid;
         } catch (BizException e) {
             throw e;
         } catch (Exception e) {
-            log.error("调用微信 code2Session 异常", e);
+            // 异常消息和堆栈可能包含携带凭据的请求 URL
+            log.error("调用微信 code2Session 异常: {}", e.getClass().getSimpleName());
             throw new BizException(ErrorCode.WX_LOGIN_FAILED);
         }
     }

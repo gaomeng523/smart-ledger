@@ -8,13 +8,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
-import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -31,23 +32,19 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BizException.class)
     public ResponseEntity<R<Object>> handleBizException(BizException e) {
-        log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
+        log.warn("业务异常 code={}", e.getCode());
         return build(e.getCode(), e.getMessage(), e.getData());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<R<Void>> handleMethodArgumentNotValid(MethodArgumentNotValidException e) {
-        String msg = e.getBindingResult().getFieldErrors().stream()
-                .map(FieldError::getDefaultMessage)
-                .collect(Collectors.joining("; "));
-        log.warn("参数校验失败: {}", msg);
-        return build(ErrorCode.PARAM_ERROR.getCode(), msg, null);
+        return handleBindException(e);
     }
 
     @ExceptionHandler(BindException.class)
     public ResponseEntity<R<Void>> handleBindException(BindException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
-                .map(FieldError::getDefaultMessage)
+                .map(field -> field.isBindingFailure() ? "参数类型不正确：" + field.getField() : field.getDefaultMessage())
                 .collect(Collectors.joining("; "));
         return build(ErrorCode.PARAM_ERROR.getCode(), msg, null);
     }
@@ -55,6 +52,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<R<Void>> handleConstraintViolation(ConstraintViolationException e) {
         return build(ErrorCode.PARAM_ERROR.getCode(), e.getMessage(), null);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<R<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return build(ErrorCode.PARAM_ERROR.getCode(), "参数类型不正确：" + e.getName(), null);
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<R<Void>> handleMissingPart(MissingServletRequestPartException e) {
+        return build(ErrorCode.PARAM_ERROR.getCode(), "缺少上传字段：" + e.getRequestPartName(), null);
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
@@ -76,13 +83,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<R<Void>> handleMaxUploadSize(MaxUploadSizeExceededException e) {
-        log.warn("上传文件超过大小限制: {}", e.getMessage());
-        return build(ErrorCode.PARAM_ERROR.getCode(), "导入文件不能超过 5MB", null);
+        log.warn("上传文件超过大小限制");
+        return build(ErrorCode.PARAM_ERROR.getCode(), "上传文件不能超过 5MB", null);
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<R<Void>> handleException(Exception e) {
-        log.error("系统异常", e);
+        log.error("系统异常 type={}", e.getClass().getSimpleName());
         return build(ErrorCode.SYSTEM_ERROR.getCode(), ErrorCode.SYSTEM_ERROR.getMessage(), null);
     }
 

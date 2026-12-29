@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
@@ -56,10 +57,14 @@ public class Bill {
     /** 账单图片 URL（拍照记账），V3 阶段二 */
     private String imageUrl;
 
+    /** 导入批次ID */
+    private Long importId;
+
     /** 幂等标识 */
     private String requestId;
 
     /** 0 正常，1 已删除（逻辑删除） */
+    @TableLogic
     private Integer deleted;
 
     @TableField(fill = FieldFill.INSERT)

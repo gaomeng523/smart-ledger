@@ -12,9 +12,13 @@ import java.util.List;
 @Data
 public class BudgetDTO {
 
+    public static final BigDecimal DEFAULT_WARN_RATIO = new BigDecimal("0.80");
+
     private String month;
 
     private BigDecimal totalBudget;
+
+    private BigDecimal totalWarnRatio = DEFAULT_WARN_RATIO;
 
     private BigDecimal totalUsed;
 

@@ -25,6 +25,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.smartledger.common.util.AggregateValues.toDecimal;
+import static com.smartledger.common.util.AggregateValues.toLong;
+
 /**
  * AI 月报服务实现。
  *
@@ -80,6 +83,7 @@ public class ReportServiceImpl implements ReportService {
         BigDecimal income = toDecimal(row == null ? null : row.get("income"));
         BigDecimal expense = toDecimal(row == null ? null : row.get("expense"));
         long billCount = toLong(row == null ? null : row.get("billCount"));
+        long expenseCount = toLong(row == null ? null : row.get("expenseCount"));
 
         // 支出分类 Top3
         List<Map<String, Object>> categoryRows =
@@ -114,8 +118,8 @@ public class ReportServiceImpl implements ReportService {
         stats.setExpense(expense);
         stats.setBalance(income.subtract(expense));
         stats.setBillCount(billCount);
-        stats.setAvgExpense(billCount > 0
-                ? expense.divide(BigDecimal.valueOf(billCount), 2, RoundingMode.HALF_UP)
+        stats.setAvgExpense(expenseCount > 0
+                ? expense.divide(BigDecimal.valueOf(expenseCount), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO);
         stats.setExpenseMom(prevExpense.compareTo(BigDecimal.ZERO) > 0
                 ? expense.subtract(prevExpense).divide(prevExpense, 4, RoundingMode.HALF_UP)
@@ -160,11 +164,11 @@ public class ReportServiceImpl implements ReportService {
                     System.currentTimeMillis() - start,
                     result.getPromptTokens(), result.getCompletionTokens());
         } catch (Exception e) {
-            log.warn("AI 月报生成失败，使用兜底文案: {}", e.getMessage());
+            log.warn("platform=DEEPSEEK type={}", e.getClass().getSimpleName());
             applyFallback(dto, stats);
             aiParseLogService.record(openid, "[REPORT] " + (userText == null ? dto.getMonth() : userText),
                     null, aiProperties.getModel(), false,
-                    "REPORT_FALLBACK", e.getMessage(), System.currentTimeMillis() - start, null, null);
+                    "REPORT_FALLBACK", e.getClass().getSimpleName(), System.currentTimeMillis() - start, null, null);
         }
     }
 
@@ -266,25 +270,5 @@ public class ReportServiceImpl implements ReportService {
     private String percent(BigDecimal ratio) {
         return ratio.multiply(new BigDecimal("100")).setScale(1, RoundingMode.HALF_UP)
                 .stripTrailingZeros().toPlainString() + "%";
-    }
-
-    private BigDecimal toDecimal(Object value) {
-        if (value == null) {
-            return BigDecimal.ZERO;
-        }
-        if (value instanceof BigDecimal decimal) {
-            return decimal;
-        }
-        return new BigDecimal(value.toString());
-    }
-
-    private long toLong(Object value) {
-        if (value == null) {
-            return 0L;
-        }
-        if (value instanceof Number number) {
-            return number.longValue();
-        }
-        return Long.parseLong(value.toString());
     }
 }

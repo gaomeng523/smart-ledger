@@ -85,7 +85,12 @@ public class SavingsServiceImpl implements SavingsService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SavingsGoalDTO update(String openid, SavingsGoalSaveRequest request) {
-        SavingsGoal goal = requireOwnedGoal(openid, request.getId());
+        if (request.getId() == null) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "心愿 id 不能为空");
+        }
+        SavingsGoal goal = new SavingsGoal();
+        goal.setId(request.getId());
+        goal.setOpenid(openid);
         validateRefs(request.getCategoryCode());
         goal.setTitle(request.getTitle().trim());
         goal.setIcon(normalizeIcon(request.getIcon()));
@@ -93,13 +98,12 @@ public class SavingsServiceImpl implements SavingsService {
         goal.setDueDate(parseDueDate(request.getDueDate()));
         goal.setCategoryCode(StringUtils.hasText(request.getCategoryCode())
                 ? request.getCategoryCode() : null);
-        // 目标金额调小后可能已达标，重算状态（不覆盖"已放弃"）
-        if (goal.getStatus() == null || goal.getStatus() != STATUS_GIVE_UP) {
-            goal.setStatus(goal.getSavedAmount().compareTo(goal.getTargetAmount()) >= 0
-                    ? STATUS_DONE : STATUS_ACTIVE);
+        // 目标金额调小后可能已达标，数据库按最新余额重算状态（不覆盖已放弃）
+        if (savingsGoalMapper.edit(goal) != 1) {
+            requireOwnedGoal(openid, request.getId());
+            throw new BizException(ErrorCode.PARAM_ERROR, "心愿更新失败");
         }
-        savingsGoalMapper.updateById(goal);
-        return toDTO(goal);
+        return toDTO(requireOwnedGoal(openid, request.getId()));
     }
 
     /* ============================================================
@@ -109,19 +113,23 @@ public class SavingsServiceImpl implements SavingsService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SavingsGoalDTO changeAmount(String openid, SavingsAmountRequest request) {
-        SavingsGoal goal = requireOwnedGoal(openid, request.getId());
-        if (goal.getStatus() != null && goal.getStatus() == STATUS_GIVE_UP) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "已放弃的心愿无法操作");
+        // 1. 条件更新一次完成余额检查、存取和状态重算
+        BigDecimal amount = request.getAmount();
+        if (request.getId() == null || amount == null || amount.signum() <= 0 || amount.scale() > 2) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "心愿 id 或金额非法");
         }
         boolean withdraw = Boolean.TRUE.equals(request.getWithdraw());
-        BigDecimal saved = goal.getSavedAmount() == null ? BigDecimal.ZERO : goal.getSavedAmount();
-        BigDecimal after = withdraw ? saved.subtract(request.getAmount()) : saved.add(request.getAmount());
-        if (after.compareTo(BigDecimal.ZERO) < 0) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "取出的金额超过已存金额");
+        int rows = withdraw ? savingsGoalMapper.withdraw(request.getId(), openid, amount)
+                : savingsGoalMapper.deposit(request.getId(), openid, amount);
+
+        // 2. 回读本人记录，区分不存在、无权限和余额边界
+        SavingsGoal goal = requireOwnedGoal(openid, request.getId());
+        if (rows != 1) {
+            if (Integer.valueOf(STATUS_GIVE_UP).equals(goal.getStatus())) {
+                throw new BizException(ErrorCode.PARAM_ERROR, "已放弃的心愿无法操作");
+            }
+            throw new BizException(ErrorCode.PARAM_ERROR, withdraw ? "取出的金额超过已存金额" : "已存金额不能超过 99999999.99");
         }
-        goal.setSavedAmount(after);
-        goal.setStatus(after.compareTo(goal.getTargetAmount()) >= 0 ? STATUS_DONE : STATUS_ACTIVE);
-        savingsGoalMapper.updateById(goal);
         return toDTO(goal);
     }
 
@@ -129,7 +137,10 @@ public class SavingsServiceImpl implements SavingsService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(String openid, Long id) {
         requireOwnedGoal(openid, id);
-        savingsGoalMapper.deleteById(id);
+        if (savingsGoalMapper.delete(new LambdaQueryWrapper<SavingsGoal>()
+                .eq(SavingsGoal::getId, id).eq(SavingsGoal::getOpenid, openid)) != 1) {
+            throw new BizException(ErrorCode.NOT_FOUND, "心愿不存在");
+        }
     }
 
     /* ============================================================
@@ -161,7 +172,7 @@ public class SavingsServiceImpl implements SavingsService {
             return null;
         }
         LocalDate date = DateUtils.parseDate(text);
-        if (date == null) {
+        if (date == null || !DateUtils.format(date).equals(text.trim())) {
             throw new BizException(ErrorCode.PARAM_ERROR, "计划达成日格式应为 yyyy-MM-dd");
         }
         return date;

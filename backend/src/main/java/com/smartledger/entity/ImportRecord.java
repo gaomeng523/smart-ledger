@@ -23,6 +23,9 @@ public class ImportRecord {
 
     private String fileName;
 
+    /** 导入文件SHA-256 */
+    private String fileSha256;
+
     /** WECHAT / ALIPAY */
     private String sourceType;
 

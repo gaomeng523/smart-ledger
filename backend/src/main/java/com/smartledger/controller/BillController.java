@@ -11,12 +11,8 @@ import com.smartledger.dto.request.BillUpdateRequest;
 import com.smartledger.dto.response.BillDTO;
 import com.smartledger.dto.response.ParseResultDTO;
 import com.smartledger.dto.response.SaveResultDTO;
-import com.smartledger.dto.response.StatCategoryDTO;
-import com.smartledger.dto.response.StatMonthDTO;
-import com.smartledger.dto.response.StatTrendDTO;
 import com.smartledger.dto.response.TagSuggestDTO;
 import com.smartledger.service.BillService;
-import com.smartledger.service.StatService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 账单接口：解析、保存、查询、统计。
+ * 账单接口：解析、保存、查询。
  */
 @RestController
 @RequestMapping("/api/bill")
@@ -39,7 +35,6 @@ public class BillController {
 
     private final AiParseService aiParseService;
     private final BillService billService;
-    private final StatService statService;
 
     /** 自然语言解析（核心，不落库） */
     @PostMapping("/parse")
@@ -89,25 +84,5 @@ public class BillController {
     public R<Void> delete(@RequestParam Long billId) {
         billService.delete(UserContext.requireOpenid(), billId);
         return R.ok();
-    }
-
-    /** 月度收支统计 */
-    @GetMapping("/stat/month")
-    public R<StatMonthDTO> statMonth(@RequestParam(required = false) String month) {
-        return R.ok(statService.month(UserContext.requireOpenid(), month));
-    }
-
-    /** 分类占比统计 */
-    @GetMapping("/stat/category")
-    public R<StatCategoryDTO> statCategory(@RequestParam(required = false) String month,
-                                          @RequestParam(required = false, defaultValue = "0") Integer billType,
-                                          @RequestParam(required = false) String parentCode) {
-        return R.ok(statService.category(UserContext.requireOpenid(), month, billType, parentCode));
-    }
-
-    /** 近 N 月收支趋势（V3 · F-43）：range 仅允许 6 / 12，默认 6 */
-    @GetMapping("/stat/trend")
-    public R<StatTrendDTO> statTrend(@RequestParam(required = false, defaultValue = "6") Integer range) {
-        return R.ok(statService.trend(UserContext.requireOpenid(), range));
     }
 }

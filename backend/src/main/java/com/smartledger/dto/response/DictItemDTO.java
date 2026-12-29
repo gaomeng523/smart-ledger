@@ -1,13 +1,11 @@
 package com.smartledger.dto.response;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Value;
 
 /**
  * 字典项（分类 / 渠道通用）。
  */
-@Data
-@AllArgsConstructor
+@Value
 public class DictItemDTO {
 
     private String code;

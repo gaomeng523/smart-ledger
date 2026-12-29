@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartledger.ai.client.DeepSeekClient;
 import com.smartledger.ai.dto.DeepSeekResult;
+import com.smartledger.common.util.AggregateValues;
 import com.smartledger.common.util.DateUtils;
 import com.smartledger.config.AiProperties;
 import com.smartledger.dto.response.BudgetDTO;
@@ -20,6 +21,7 @@ import com.smartledger.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -73,6 +75,7 @@ public class InsightServiceImpl implements InsightService {
      * ============================================================ */
 
     @Override
+    @Transactional(readOnly = true)
     public List<InsightDTO> afterSave(String openid, Long billId) {
         Bill bill = billMapper.selectById(billId);
         if (bill == null || !openid.equals(bill.getOpenid())
@@ -82,9 +85,9 @@ public class InsightServiceImpl implements InsightService {
 
         List<InsightDTO> insights = new ArrayList<>();
 
-        // 1. 订阅续费匹配（内部完成扣费日顺延）
+        // 1. 只读展示已完成的订阅续费，不推进扣费日
         try {
-            Subscription matched = subscriptionService.consumeBill(openid, bill);
+            Subscription matched = subscriptionService.findConsumed(openid, billId);
             if (matched != null) {
                 insights.add(new InsightDTO("subscriptionMatched", LV_INFO,
                         "识别为续费扣费",
@@ -93,7 +96,7 @@ public class InsightServiceImpl implements InsightService {
                                 + money(matched.getAvgAmount())));
             }
         } catch (Exception e) {
-            log.warn("订阅续费匹配失败 billId={}: {}", billId, e.getMessage());
+            log.warn("订阅续费匹配失败 billId={}: {}", billId, e.getClass().getSimpleName());
         }
 
         // 2. 单笔离群：本笔 > 同分类历史中位数 * 2.5
@@ -137,6 +140,7 @@ public class InsightServiceImpl implements InsightService {
     private BigDecimal categoryMedianBefore(String openid, String categoryCode,
                                             LocalDate date, Long excludeBillId) {
         List<Bill> history = billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                .select(Bill::getId, Bill::getAmount)
                 .eq(Bill::getOpenid, openid)
                 .eq(Bill::getBillType, 0)
                 .eq(Bill::getCategoryCode, categoryCode)
@@ -162,8 +166,10 @@ public class InsightServiceImpl implements InsightService {
         LocalDate nextMonday = monday.plusWeeks(1);
         LocalDate prevMonday = monday.minusWeeks(1);
 
-        BigDecimal thisWeek = sumCategory(openid, bill.getCategoryCode(), monday, nextMonday);
-        BigDecimal lastWeek = sumCategory(openid, bill.getCategoryCode(), prevMonday, monday);
+        Map<String, Object> sums = billMapper.selectWeekExpenses(openid, bill.getCategoryCode(),
+                prevMonday, monday, nextMonday);
+        BigDecimal thisWeek = AggregateValues.toDecimal(sums.get("thisWeek"));
+        BigDecimal lastWeek = AggregateValues.toDecimal(sums.get("lastWeek"));
         if (lastWeek.compareTo(new BigDecimal("20")) <= 0) {
             return null;
         }
@@ -177,17 +183,6 @@ public class InsightServiceImpl implements InsightService {
                             + "，多了 " + percent(ratio));
         }
         return null;
-    }
-
-    private BigDecimal sumCategory(String openid, String categoryCode, LocalDate start, LocalDate end) {
-        List<Bill> bills = billMapper.selectList(new LambdaQueryWrapper<Bill>()
-                .select(Bill::getAmount)
-                .eq(Bill::getOpenid, openid)
-                .eq(Bill::getBillType, 0)
-                .eq(Bill::getCategoryCode, categoryCode)
-                .ge(Bill::getRecordDate, start)
-                .lt(Bill::getRecordDate, end));
-        return bills.stream().map(Bill::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /* ============================================================
@@ -239,7 +234,7 @@ public class InsightServiceImpl implements InsightService {
         });
 
         // 4. 本月最大单笔离群
-        appendBigBill(openid, monthBills, insights);
+        appendBigBill(openid, monthBills, endCap, insights);
 
         // 5. 本月订阅预计支出
         appendSubscriptionForecast(openid, start, end, insights);
@@ -259,6 +254,7 @@ public class InsightServiceImpl implements InsightService {
             return List.of();
         }
         return billMapper.selectList(new LambdaQueryWrapper<Bill>()
+                .select(Bill::getCategoryCode, Bill::getAmount, Bill::getRecordDate)
                 .eq(Bill::getOpenid, openid)
                 .eq(Bill::getBillType, 0)
                 .ge(Bill::getRecordDate, start)
@@ -315,22 +311,26 @@ public class InsightServiceImpl implements InsightService {
                 "多花 ¥" + money(bestDiff) + "（+" + percent(bestRatio) + "），留意是不是本月特殊情况");
     }
 
-    private void appendBigBill(String openid, List<Bill> monthBills, List<InsightDTO> insights) {
-        // 近 90 天各分类中位数
-        LocalDate today = LocalDate.now();
-        List<Bill> history = listExpense(openid, today.minusDays(HISTORY_DAYS), today.plusDays(1));
+    private void appendBigBill(String openid, List<Bill> monthBills, LocalDate endCap, List<InsightDTO> insights) {
+        // 1. 历史月份按当月末回看，当前月截至今天。
+        if (monthBills.isEmpty()) {
+            return;
+        }
+        List<Bill> history = listExpense(openid, endCap.minusDays(HISTORY_DAYS), endCap);
         Map<String, List<BigDecimal>> amountsByCategory = new HashMap<>();
         for (Bill bill : history) {
             amountsByCategory.computeIfAbsent(bill.getCategoryCode(), k -> new ArrayList<>()).add(bill.getAmount());
         }
 
+        // 2. 同分类候选共用一次排序结果。
+        Map<String, BigDecimal> medians = new HashMap<>();
         Bill biggest = null;
         for (Bill bill : monthBills) {
             List<BigDecimal> samples = amountsByCategory.get(bill.getCategoryCode());
             if (samples == null || samples.size() < OUTLIER_MIN_SAMPLES) {
                 continue;
             }
-            BigDecimal median = median(samples);
+            BigDecimal median = medians.computeIfAbsent(bill.getCategoryCode(), key -> median(samples));
             if (median.compareTo(BigDecimal.ZERO) > 0
                     && bill.getAmount().compareTo(median.multiply(new BigDecimal("3"))) > 0) {
                 if (biggest == null || bill.getAmount().compareTo(biggest.getAmount()) > 0) {
@@ -347,8 +347,7 @@ public class InsightServiceImpl implements InsightService {
         }
     }
 
-    private BigDecimal median(List<BigDecimal> source) {
-        List<BigDecimal> sorted = new ArrayList<>(source);
+    BigDecimal median(List<BigDecimal> sorted) {
         sorted.sort(Comparator.naturalOrder());
         int mid = sorted.size() / 2;
         return sorted.size() % 2 == 1
@@ -411,13 +410,15 @@ public class InsightServiceImpl implements InsightService {
             BigDecimal after = budget.getTotalUsed();
             BigDecimal before = justSaved == null ? after : after.subtract(justSaved.getAmount());
             addBudgetInsight(insights, "本月总预算", budget.getTotalBudget(), after, before,
-                    new BigDecimal("0.80"), crossOnly);
+                    budget.getTotalWarnRatio(), crossOnly);
         }
 
-        // 分类预算：只挑最严重的一条
+        // 子分类消费也可能触发一级预算，只挑最严重的一条。
+        List<String> affected = justSaved == null ? List.of()
+                : BudgetCategories.covering(justSaved.getCategoryCode(), dictService.categoryParentMap());
         InsightDTO worst = null;
         for (BudgetDTO.Item item : budget.getItems()) {
-            if (justSaved != null && !item.getCategoryCode().equals(justSaved.getCategoryCode())) {
+            if (justSaved != null && !affected.contains(item.getCategoryCode())) {
                 continue;
             }
             BigDecimal after = item.getUsed();
@@ -445,19 +446,18 @@ public class InsightServiceImpl implements InsightService {
         if (budgetAmount.compareTo(BigDecimal.ZERO) <= 0) {
             return;
         }
-        BigDecimal afterRatio = after.divide(budgetAmount, 4, RoundingMode.HALF_UP);
-        BigDecimal beforeRatio = before.divide(budgetAmount, 4, RoundingMode.HALF_UP);
-        BigDecimal warn = warnRatio == null ? new BigDecimal("0.80") : warnRatio;
-
-        if (afterRatio.compareTo(BigDecimal.ONE) >= 0
-                && (!crossOnly || beforeRatio.compareTo(BigDecimal.ONE) < 0)) {
+        // 直接比较金额，恰好用完仍属预警，超过预算才算超支。
+        BigDecimal threshold = budgetAmount.multiply(warnRatio == null ? BudgetDTO.DEFAULT_WARN_RATIO : warnRatio);
+        if (after.compareTo(budgetAmount) > 0
+                && (!crossOnly || before.compareTo(budgetAmount) <= 0)) {
             insights.add(new InsightDTO("budgetOver", LV_DANGER,
                     label + "已超支",
                     "目前已用 ¥" + money(after) + "，超出预算 ¥" + money(after.subtract(budgetAmount))));
-        } else if (afterRatio.compareTo(warn) >= 0
-                && (!crossOnly || beforeRatio.compareTo(warn) < 0)) {
+        } else if (after.compareTo(threshold) >= 0
+                && (!crossOnly || before.compareTo(threshold) < 0)) {
+            BigDecimal afterRatio = after.divide(budgetAmount, 4, RoundingMode.HALF_UP);
             insights.add(new InsightDTO("budgetWarn", LV_WARNING,
-                    label + "快到上限了",
+                    label + (after.compareTo(budgetAmount) == 0 ? "已用完" : "快到上限了"),
                     "已用 " + percent(afterRatio) + "（¥" + money(after) + " / ¥"
                             + money(budgetAmount) + "）"));
         }
@@ -507,7 +507,7 @@ public class InsightServiceImpl implements InsightService {
             }
             return polished;
         } catch (Exception e) {
-            log.warn("洞察 AI 润色失败，使用规则原文: {}", e.getMessage());
+            log.warn("platform=DEEPSEEK type={}", e.getClass().getSimpleName());
             return originals;
         }
     }

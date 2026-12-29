@@ -1,13 +1,13 @@
 package com.smartledger.dto.response;
 
-import lombok.Data;
+import lombok.Value;
 
 import java.util.List;
 
 /**
  * 分类树节点（一级分类及其二级分类）。
  */
-@Data
+@Value
 public class CategoryNodeDTO {
 
     private String code;

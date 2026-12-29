@@ -17,7 +17,7 @@ public interface SubscriptionService {
     /** 我的订阅（正常 + 暂停），按下次扣费日升序 */
     List<SubscriptionDTO> list(String openid);
 
-    /** 扫描近 6 个月账单，输出待确认的订阅候选（不入库） */
+    /** 扫描近期账单及年付历史，输出待确认的订阅候选（不入库） */
     List<SubscriptionCandidateDTO> suggest(String openid);
 
     /** 确认候选 / 手动新建订阅 */
@@ -29,9 +29,12 @@ public interface SubscriptionService {
     /** 删除订阅 */
     void delete(String openid, Long id);
 
+    /** 只读获取本笔账单触发的续费提示。 */
+    Subscription findConsumed(String openid, Long billId);
+
     /**
      * 新账单落库后尝试匹配订阅并顺延扣费日；未命中返回 null。
-     * 仅供记账后置流程调用，自身吞掉校验异常，不影响主流程。
+     * 仅供记账后置流程调用，由调用方隔离异常，不影响主流程。
      */
     Subscription consumeBill(String openid, Bill bill);
 }

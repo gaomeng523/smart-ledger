@@ -1,4 +1,3 @@
-
 package com.smartledger.service;
 
 import com.smartledger.dto.response.InsightDTO;

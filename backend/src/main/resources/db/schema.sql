@@ -1,5 +1,6 @@
 -- ============================================================
--- AI 智能记账小程序 · 建表脚本（MySQL 5.6 可直接执行）
+-- AI 智能记账小程序 · 建表脚本（MySQL 5.6+）
+-- MySQL 5.6 的 utf8mb4 长索引需开启 innodb_large_prefix、innodb_file_per_table 并使用 Barracuda 文件格式。
 -- 说明：时间字段全部由应用层（MyBatis-Plus MetaObjectHandler）填充，DDL 不设默认值
 -- ============================================================
 
@@ -72,12 +73,14 @@ CREATE TABLE IF NOT EXISTS `bill` (
   `confidence`       DECIMAL(3,2)    DEFAULT NULL            COMMENT '解析置信度',
   `tags`             VARCHAR(255)    DEFAULT NULL            COMMENT '标签,逗号分隔',
   `image_url`        VARCHAR(255)    DEFAULT NULL            COMMENT '账单图片URL',
+  `import_id`        BIGINT UNSIGNED DEFAULT NULL            COMMENT '导入批次ID',
   `request_id`       VARCHAR(64)     DEFAULT NULL            COMMENT '幂等标识',
   `deleted`          TINYINT         NOT NULL DEFAULT 0      COMMENT '0正常 1删除',
   `create_time`      DATETIME        NOT NULL                COMMENT '创建时间',
   `update_time`      DATETIME        NOT NULL                COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_request_id` (`request_id`),
+  UNIQUE KEY `uk_openid_request_id` (`openid`, `request_id`),
+  KEY `idx_openid_import_deleted` (`openid`, `import_id`, `deleted`),
   KEY `idx_openid_date` (`openid`, `record_date`),
   KEY `idx_openid_category` (`openid`, `category_code`),
   KEY `idx_openid_channel` (`openid`, `pay_channel_code`),
@@ -156,6 +159,7 @@ CREATE TABLE IF NOT EXISTS `import_record` (
   `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `openid`        VARCHAR(191)    NOT NULL                COMMENT '用户',
   `file_name`     VARCHAR(255)    DEFAULT NULL            COMMENT '原文件名',
+  `file_sha256`   VARCHAR(64)     DEFAULT NULL            COMMENT '导入文件SHA-256',
   `source_type`   VARCHAR(32)     NOT NULL                COMMENT 'WECHAT/ALIPAY',
   `total_count`   INT             NOT NULL DEFAULT 0      COMMENT '总条数',
   `success_count` INT             NOT NULL DEFAULT 0      COMMENT '成功条数',
@@ -165,7 +169,8 @@ CREATE TABLE IF NOT EXISTS `import_record` (
   `create_time`   DATETIME        NOT NULL                COMMENT '创建时间',
   `update_time`   DATETIME        NOT NULL                COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  KEY `idx_openid_time` (`openid`, `create_time`)
+  KEY `idx_openid_time` (`openid`, `create_time`),
+  KEY `idx_openid_source_hash` (`openid`, `source_type`, `file_sha256`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='导入批次表';
 
 -- ============ 10. 周期订阅表(V3) ============
@@ -206,3 +211,20 @@ CREATE TABLE IF NOT EXISTS `savings_goal` (
   PRIMARY KEY (`id`),
   KEY `idx_openid_status` (`openid`, `status`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='心愿储蓄表';
+
+-- ============ 12. 小票图片归属表(V5) ============
+CREATE TABLE IF NOT EXISTS `upload_file` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `openid`        VARCHAR(191)    NOT NULL                COMMENT '所属用户',
+  `file_path`     VARCHAR(255)    NOT NULL                COMMENT '小票图片路径',
+  `original_name` VARCHAR(255)    DEFAULT NULL            COMMENT '原文件名',
+  `content_type`  VARCHAR(128)    DEFAULT NULL            COMMENT '文件类型',
+  `file_size`     BIGINT UNSIGNED DEFAULT NULL            COMMENT '文件大小(字节)',
+  `bound_bill_id` BIGINT UNSIGNED DEFAULT NULL            COMMENT '绑定账单ID',
+  `status`        TINYINT         NOT NULL DEFAULT 0      COMMENT '0未绑定 1已绑定 2已清理',
+  `create_time`   DATETIME        NOT NULL                COMMENT '创建时间',
+  `update_time`   DATETIME        NOT NULL                COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_file_path` (`file_path`),
+  KEY `idx_openid_status_create_time` (`openid`, `status`, `create_time`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='小票图片归属表';

@@ -12,10 +12,12 @@ import com.smartledger.entity.Bill;
 import com.smartledger.entity.Subscription;
 import com.smartledger.mapper.BillMapper;
 import com.smartledger.mapper.SubscriptionMapper;
+import com.smartledger.service.BillReferenceValidator;
 import com.smartledger.service.DictService;
 import com.smartledger.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -29,11 +31,13 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
+import java.util.TreeSet;
 
 /**
  * 周期订阅服务实现（V3）。
  *
- * <p>识别策略：近 180 天支出账单按「分类 + 渠道 + 整数金额桶」聚类，
+ * <p>识别策略：月季付近 180 天、年付近 780 天支出账单按「分类 + 渠道 + 整数金额桶」聚类，
  * 组内相邻扣费间隔命中 月 [24,40] / 季 [80,100] / 年 [340,390] 天即判定为周期订阅。
  * 候选只做提示，用户确认后才入库。</p>
  */
@@ -42,7 +46,8 @@ import java.util.Map;
 public class SubscriptionServiceImpl implements SubscriptionService {
 
     /** 扫描历史账单的天数 */
-    private static final int SCAN_DAYS = 180;
+    private static final int SCAN_DAYS = 780;
+    private static final int RECENT_DAYS = 180;
     /** 候选最大返回数 */
     private static final int CANDIDATE_LIMIT = 10;
     /** 候选组最少笔数 */
@@ -55,6 +60,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final SubscriptionMapper subscriptionMapper;
     private final BillMapper billMapper;
     private final DictService dictService;
+    private final BillReferenceValidator references;
 
     /* ============================================================
      * 列表
@@ -83,9 +89,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .eq(Bill::getOpenid, openid)
                 .eq(Bill::getBillType, 0)
                 .ge(Bill::getRecordDate, today.minusDays(SCAN_DAYS))
+                .le(Bill::getRecordDate, today)
                 .orderByAsc(Bill::getRecordDate));
 
-        // 分组：分类 | 渠道 | 整数金额桶
+        // 1. 分组：分类 | 渠道 | 整数金额桶
         Map<String, List<Bill>> groups = new LinkedHashMap<>();
         for (Bill bill : bills) {
             String key = bill.getCategoryCode() + "|" + bill.getPayChannelCode() + "|"
@@ -96,18 +103,30 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         List<Subscription> existed = subscriptionMapper.selectList(new LambdaQueryWrapper<Subscription>()
                 .eq(Subscription::getOpenid, openid));
 
+        // 2. 按分类和渠道索引已有订阅，仅需比较金额两侧的最近邻
+        Map<String, NavigableSet<BigDecimal>> index = new HashMap<>();
+        for (Subscription sub : existed) {
+            String key = sub.getCategoryCode() + "|" + sub.getPayChannelCode();
+            index.computeIfAbsent(key, k -> new TreeSet<>()).add(sub.getAvgAmount());
+        }
+
+        // 3. 短周期只取近期活跃账单，年付使用完整窗口
+        LocalDate recentStart = today.minusDays(RECENT_DAYS);
         List<SubscriptionCandidateDTO> candidates = new ArrayList<>();
         for (List<Bill> group : groups.values()) {
             if (group.size() < MIN_OCCURRENCES) {
                 continue;
             }
-            Integer cycle = detectCycle(group);
+            Integer cycle = detectCycle(group, recentStart);
             if (cycle == null) {
                 continue;
             }
+            if (cycle != CYCLE_YEAR) {
+                group = group.stream().filter(b -> !b.getRecordDate().isBefore(recentStart)).toList();
+            }
             BigDecimal avgAmount = averageAmount(group);
             Bill first = group.get(0);
-            if (matchesExisted(existed, first.getCategoryCode(), first.getPayChannelCode(), avgAmount)) {
+            if (matchesExisted(index.get(first.getCategoryCode() + "|" + first.getPayChannelCode()), avgAmount)) {
                 continue;
             }
 
@@ -134,15 +153,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      * 根据相邻扣费间隔判定周期：统计月/季/年窗口的命中次数，取命中最多者；
      * 同票时优先月付（短周期对用户更有提醒价值）。
      */
-    private Integer detectCycle(List<Bill> group) {
+    private Integer detectCycle(List<Bill> group, LocalDate recentStart) {
         int monthHits = 0;
         int quarterHits = 0;
         int yearHits = 0;
         for (int i = 1; i < group.size(); i++) {
             long gap = ChronoUnit.DAYS.between(group.get(i - 1).getRecordDate(), group.get(i).getRecordDate());
-            if (gap >= 24 && gap <= 40) {
+            boolean recent = !group.get(i - 1).getRecordDate().isBefore(recentStart);
+            if (recent && gap >= 24 && gap <= 40) {
                 monthHits++;
-            } else if (gap >= 80 && gap <= 100) {
+            } else if (recent && gap >= 80 && gap <= 100) {
                 quarterHits++;
             } else if (gap >= 340 && gap <= 390) {
                 yearHits++;
@@ -190,20 +210,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .orElse(dictService.categoryName(categoryCode) + "订阅");
     }
 
-    private boolean matchesExisted(List<Subscription> existed, String categoryCode,
-                                   String channelCode, BigDecimal amount) {
-        for (Subscription sub : existed) {
-            if (!sub.getCategoryCode().equals(categoryCode)
-                    || !sub.getPayChannelCode().equals(channelCode)) {
-                continue;
-            }
-            BigDecimal tolerance = sub.getAvgAmount().multiply(new BigDecimal("0.20"))
-                    .max(new BigDecimal("3"));
-            if (sub.getAvgAmount().subtract(amount).abs().compareTo(tolerance) <= 0) {
-                return true;
-            }
-        }
-        return false;
+    private boolean matchesExisted(NavigableSet<BigDecimal> amounts, BigDecimal amount) {
+        return amounts != null && (withinTolerance(amounts.floor(amount), amount)
+                || withinTolerance(amounts.ceiling(amount), amount));
+    }
+
+    private boolean withinTolerance(BigDecimal reference, BigDecimal amount) {
+        return reference != null && reference.subtract(amount).abs()
+                .compareTo(reference.multiply(new BigDecimal("0.20")).max(new BigDecimal("3"))) <= 0;
     }
 
     /* ============================================================
@@ -213,7 +227,6 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SubscriptionDTO create(String openid, SubscriptionSaveRequest request) {
-        validateRefs(request.getCategoryCode(), request.getPayChannelCode());
         int cycleDays = normalizeCycleDays(request.getCycleDays());
         LocalDate nextDate = StringUtils.hasText(request.getNextDate())
                 ? parseDateOrThrow(request.getNextDate())
@@ -222,8 +235,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Subscription sub = new Subscription();
         sub.setOpenid(openid);
         sub.setTitle(request.getTitle().trim());
-        sub.setCategoryCode(request.getCategoryCode());
-        sub.setPayChannelCode(request.getPayChannelCode());
+        sub.setCategoryCode(references.category(request.getCategoryCode(), 0));
+        sub.setPayChannelCode(references.channel(request.getPayChannelCode()));
         sub.setAvgAmount(request.getAvgAmount());
         sub.setCycleDays(cycleDays);
         sub.setNextDate(nextDate);
@@ -238,24 +251,43 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Transactional(rollbackFor = Exception.class)
     public SubscriptionDTO update(String openid, SubscriptionUpdateRequest request) {
         Subscription sub = requireOwned(openid, request.getId());
-        int cycleDays = normalizeCycleDays(request.getCycleDays());
-        LocalDate nextDate = parseDateOrThrow(request.getNextDate());
-        int status = request.getStatus() == 0 ? 0 : 1;
-
-        sub.setTitle(request.getTitle().trim());
-        sub.setAvgAmount(request.getAvgAmount());
-        sub.setCycleDays(cycleDays);
-        sub.setNextDate(nextDate);
-        sub.setStatus(status);
-        subscriptionMapper.updateById(sub);
-        return toDTO(sub);
+        Integer status = request.getStatus();
+        if (status == null || (status != 0 && status != 1)) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "订阅状态非法");
+        }
+        int rows;
+        if (request.getTitle() == null && request.getAvgAmount() == null
+                && request.getCycleDays() == null && request.getNextDate() == null) {
+            // 1. 暂停或恢复只更新状态，不能回写编辑前的续费快照
+            rows = subscriptionMapper.setStatus(sub.getId(), openid, status);
+        } else {
+            // 2. 完整编辑仅更新可编辑字段，保留消费记录与样本数
+            if (!StringUtils.hasText(request.getTitle()) || request.getAvgAmount() == null
+                    || request.getAvgAmount().signum() <= 0 || request.getCycleDays() == null
+                    || !List.of(CYCLE_MONTH, CYCLE_QUARTER, CYCLE_YEAR).contains(request.getCycleDays())) {
+                throw new BizException(ErrorCode.PARAM_ERROR, "订阅编辑信息不完整或周期非法");
+            }
+            sub.setTitle(request.getTitle().trim());
+            sub.setAvgAmount(request.getAvgAmount());
+            sub.setCycleDays(request.getCycleDays());
+            sub.setNextDate(parseDateOrThrow(request.getNextDate()));
+            sub.setStatus(status);
+            rows = subscriptionMapper.edit(sub);
+        }
+        if (rows != 1) {
+            throw new BizException(ErrorCode.NOT_FOUND, "订阅不存在");
+        }
+        return toDTO(requireOwned(openid, request.getId()));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(String openid, Long id) {
         requireOwned(openid, id);
-        subscriptionMapper.deleteById(id);
+        if (subscriptionMapper.delete(new LambdaQueryWrapper<Subscription>()
+                .eq(Subscription::getId, id).eq(Subscription::getOpenid, openid)) != 1) {
+            throw new BizException(ErrorCode.NOT_FOUND, "订阅不存在");
+        }
     }
 
     /* ============================================================
@@ -263,19 +295,36 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      * ============================================================ */
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    public Subscription findConsumed(String openid, Long billId) {
+        return subscriptionMapper.findConsumed(openid, billId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public Subscription consumeBill(String openid, Bill bill) {
-        if (bill == null || (bill.getBillType() != null && bill.getBillType() == 1)) {
+        if (bill == null || bill.getId() == null || !openid.equals(bill.getOpenid())
+                || !Integer.valueOf(0).equals(bill.getBillType())) {
             return null;
         }
+        // 1. 串行化同一账单的重复消费，避免重试时转而命中另一条订阅
+        Bill current = billMapper.lockById(bill.getId());
+        if (current == null || !openid.equals(current.getOpenid()) || !Integer.valueOf(0).equals(current.getBillType())
+                || findConsumed(openid, bill.getId()) != null) {
+            return null;
+        }
+        bill = current;
         List<Subscription> subs = subscriptionMapper.selectList(new LambdaQueryWrapper<Subscription>()
                 .eq(Subscription::getOpenid, openid)
                 .eq(Subscription::getStatus, 1)
                 .eq(Subscription::getCategoryCode, bill.getCategoryCode())
-                .eq(Subscription::getPayChannelCode, bill.getPayChannelCode()));
+                .eq(Subscription::getPayChannelCode, bill.getPayChannelCode())
+                .orderByAsc(Subscription::getId));
 
         Subscription matched = null;
         for (Subscription sub : subs) {
+            if (!Integer.valueOf(1).equals(sub.getStatus()) || bill.getId().equals(sub.getLastBillId())) {
+                continue;
+            }
             BigDecimal tolerance = sub.getAvgAmount().multiply(new BigDecimal("0.15"))
                     .max(new BigDecimal("2"));
             if (sub.getAvgAmount().subtract(bill.getAmount()).abs().compareTo(tolerance) > 0) {
@@ -290,18 +339,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return null;
         }
 
-        // 账单日期已接近或跨过扣费日（宽限 10 天），顺延一个周期；过早的账单不顺延
-        if (!bill.getRecordDate().isBefore(matched.getNextDate().minusDays(10))) {
-            BigDecimal smoothed = matched.getAvgAmount().multiply(new BigDecimal("0.7"))
-                    .add(bill.getAmount().multiply(new BigDecimal("0.3")))
-                    .setScale(2, RoundingMode.HALF_UP);
-            matched.setAvgAmount(smoothed);
-            matched.setNextDate(bill.getRecordDate().plusDays(matched.getCycleDays()));
-            matched.setSampleCount((matched.getSampleCount() == null ? 0 : matched.getSampleCount()) + 1);
-            matched.setLastBillId(bill.getId());
-            subscriptionMapper.updateById(matched);
+        // 2. 账单日期已接近或跨过扣费日（宽限 10 天），顺延一个周期；过早的账单不顺延
+        if (bill.getRecordDate().isBefore(matched.getNextDate().minusDays(10))) {
+            return null;
         }
-        return matched;
+        LocalDate next = bill.getRecordDate().plusDays(matched.getCycleDays());
+        int rows = subscriptionMapper.advance(matched, openid, bill.getId(), bill.getAmount(), next);
+        return rows == 1 ? findConsumed(openid, bill.getId()) : null;
     }
 
     /* ============================================================
@@ -319,15 +363,6 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         return sub;
     }
 
-    private void validateRefs(String categoryCode, String channelCode) {
-        if (dictService.getCategory(categoryCode) == null) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "分类不存在: " + categoryCode);
-        }
-        if (dictService.getChannel(channelCode) == null) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "支付渠道不存在: " + channelCode);
-        }
-    }
-
     private int normalizeCycleDays(Integer cycleDays) {
         if (cycleDays == null) {
             return CYCLE_MONTH;
@@ -340,7 +375,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     private LocalDate parseDateOrThrow(String text) {
         LocalDate date = DateUtils.parseDate(text);
-        if (date == null) {
+        if (date == null || !DateUtils.format(date).equals(text.trim())) {
             throw new BizException(ErrorCode.PARAM_ERROR, "日期格式应为 yyyy-MM-dd");
         }
         return date;

@@ -1,9 +1,13 @@
 package com.smartledger.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.smartledger.common.util.DateUtils;
+import com.smartledger.dto.request.BillListQuery;
 import com.smartledger.dto.response.StatCategoryDTO;
+import com.smartledger.dto.response.StatDailyDTO;
 import com.smartledger.dto.response.StatMonthDTO;
 import com.smartledger.dto.response.StatTrendDTO;
+import com.smartledger.entity.Bill;
 import com.smartledger.mapper.BillMapper;
 import com.smartledger.service.DictService;
 import com.smartledger.service.StatService;
@@ -15,10 +19,14 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import static com.smartledger.common.util.AggregateValues.toDecimal;
+import static com.smartledger.common.util.AggregateValues.toLong;
 
 /**
  * 统计服务实现。统计口径统一为 record_date，且仅统计 deleted = 0。
@@ -47,6 +55,33 @@ public class StatServiceImpl implements StatService {
         dto.setExpense(expense);
         dto.setBalance(income.subtract(expense));
         dto.setBillCount(billCount);
+        return dto;
+    }
+
+    @Override
+    public StatDailyDTO daily(String openid, BillListQuery query) {
+        // 1. 日统计始终限定在目标月内，额外日期条件只能缩小范围。
+        YearMonth month = DateUtils.parseMonth(query.getMonth());
+        QueryWrapper<Bill> wrapper = new QueryWrapper<>();
+        BillFilters.apply(wrapper.lambda(), openid, query, month);
+
+        // 2. 同一次查询最多返回 31 行，直接累加得到与日历一致的月汇总。
+        StatDailyDTO dto = new StatDailyDTO();
+        dto.setMonth(DateUtils.formatMonth(month));
+        for (Map<String, Object> row : billMapper.selectDailyStat(wrapper)) {
+            StatDailyDTO.Item day = new StatDailyDTO.Item();
+            day.setDate(row.get("billDate").toString());
+            day.setIncome(toDecimal(row.get("income")));
+            day.setExpense(toDecimal(row.get("expense")));
+            day.setBillCount(toLong(row.get("billCount")));
+            day.setExpenseCount(toLong(row.get("expenseCount")));
+            dto.getDays().add(day);
+            dto.setIncome(dto.getIncome().add(day.getIncome()));
+            dto.setExpense(dto.getExpense().add(day.getExpense()));
+            dto.setBillCount(dto.getBillCount() + day.getBillCount());
+            dto.setExpenseCount(dto.getExpenseCount() + day.getExpenseCount());
+        }
+        dto.setBalance(dto.getIncome().subtract(dto.getExpense()));
         return dto;
     }
 
@@ -99,6 +134,10 @@ public class StatServiceImpl implements StatService {
                     : BigDecimal.ZERO);
             items.add(item);
         });
+
+        // 归并后金额排名可能反转，下钻明细同额时也按分类编码稳定排序。
+        items.sort(Comparator.comparing(StatCategoryDTO.Item::getAmount).reversed()
+                .thenComparing(StatCategoryDTO.Item::getCategoryCode));
 
         StatCategoryDTO dto = new StatCategoryDTO();
         dto.setMonth(DateUtils.formatMonth(yearMonth));
@@ -181,25 +220,5 @@ public class StatServiceImpl implements StatService {
         }
         return current.subtract(base)
                 .divide(base, 4, RoundingMode.HALF_UP);
-    }
-
-    private BigDecimal toDecimal(Object value) {
-        if (value == null) {
-            return BigDecimal.ZERO;
-        }
-        if (value instanceof BigDecimal decimal) {
-            return decimal;
-        }
-        return new BigDecimal(value.toString());
-    }
-
-    private long toLong(Object value) {
-        if (value == null) {
-            return 0L;
-        }
-        if (value instanceof Number number) {
-            return number.longValue();
-        }
-        return Long.parseLong(value.toString());
     }
 }

@@ -1,8 +1,5 @@
 package com.smartledger.controller;
 
-import com.smartledger.common.enums.ErrorCode;
-import com.smartledger.common.exception.BizException;
-import com.smartledger.common.util.DateUtils;
 import com.smartledger.common.util.UserContext;
 import com.smartledger.service.ExportService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,19 +34,10 @@ public class ExportController {
     public void exportBill(@RequestParam(required = false) String startDate,
                            @RequestParam(required = false) String endDate,
                            HttpServletResponse response) throws IOException {
-        LocalDate end = DateUtils.parseDate(endDate);
-        LocalDate today = LocalDate.now();
-        if (end == null || end.isAfter(today)) {
-            end = today;
-        }
-        LocalDate start = DateUtils.parseDate(startDate);
-        if (start == null) {
-            start = end.minusYears(1);
-        }
-        if (start.isAfter(end)) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "开始日期不能晚于结束日期");
-        }
-
+        String openid = UserContext.requireOpenid();
+        ExportService.DateRange range = exportService.resolveRange(startDate, endDate);
+        LocalDate start = range.start();
+        LocalDate end = range.end();
         String fileName = "bill_" + start.toString().replace("-", "")
                 + "_" + end.toString().replace("-", "") + ".csv";
         response.setContentType("text/csv; charset=UTF-8");
@@ -59,6 +47,6 @@ public class ExportController {
                 "attachment; filename=\"bills.csv\"; filename*=UTF-8''"
                         + URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20"));
 
-        exportService.writeBillCsv(UserContext.requireOpenid(), start, end, response.getOutputStream());
+        exportService.writeBillCsv(openid, start, end, response.getOutputStream());
     }
 }
