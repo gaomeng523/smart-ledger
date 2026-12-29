@@ -182,33 +182,50 @@ flowchart TD
 - [AskSqlCompiler](backend/src/main/java/com/smartledger/ai/ask/AskSqlCompiler.java) 拒绝未知字段、重复键和尾随内容。即使模型在 JSON 中多写了 `sql` 或 `openid`，请求也会在执行前被拒绝。
 - [SqlGuard](backend/src/main/java/com/smartledger/ai/ask/SqlGuard.java) 只接受针对 `bill` 表的单表只读查询，检查用户隔离和逻辑删除条件。[执行器](backend/src/main/java/com/smartledger/ai/ask/BillQueryExecutor.java)复查后才绑定当前用户身份。
 
-[2026 年 11 月 26 日的问答评测](backend/tools/eval/reports/ask-eval-2026-11-26.json)用 32 笔预设账单测试了 60 个问题。当时由模型直接生成 SQL，后来才改成由后端生成。下表保留的是旧版结果。
+### 问答评测
 
-| 指标 | 结果 |
-|---|---|
-| 查询结果中包含预期数值 | 60/60 |
-| 中文回答中包含预期数值 | 60/60 |
-| 平均延迟 | 1807 ms |
-| P95 延迟 | 2445 ms |
+2026 年的两版评测都使用 `deepseek-flash`，在同一批 [32 笔模拟账单](backend/src/main/resources/ai/ask-eval-seed.jsonl)上逐条回答 [60 个问题](backend/src/main/resources/ai/ask-eval.jsonl)。v2 在独立的 MySQL 8.0.39 实例上运行，直接调用后端问答服务，计时包括意图解析、查询和回答，不含小程序网络耗时。
 
-[评测程序](backend/src/main/java/com/smartledger/ai/eval/AskEvalRunner.java)只检查预期数值有没有出现。比如预期是「本月餐饮 37 元」，即使回答成「上月餐饮 37 元」也可能通过，因此 60/60 只代表数值命中，不能说明每句话都答对了。
+| 版本与报告 | 查询结果命中 | 最终回答命中 | 模板兜底 | 平均延迟 | P95 延迟 |
+|---|---:|---:|---:|---:|---:|
+| [v1 · 模型生成 SQL，11 月 26 日](backend/tools/eval/reports/ask-eval-2026-11-26.json) | 60/60 | 60/60 | 未记录 | 1807 ms | 2445 ms |
+| [v2 · 12 月 29 日首测](backend/tools/eval/reports/ask-v2-baseline-before-2026-12-29.json) | 60/60 | 60/60 | 5/60 | 2135 ms | 2906 ms |
+| [v2 · 同日修复金额边界后](backend/tools/eval/reports/ask-v2-baseline-after-2026-12-29.json) | 60/60 | 60/60 | 8/60 | 2084 ms | 2823 ms |
 
-运行问答评测时，程序会先清空测试账号 `eval_ask_user` 的旧账单，再写入预设账单。请使用上面准备的独立测试库。
+[评测程序](backend/src/main/java/com/smartledger/ai/eval/AskEvalRunner.java)检查结果和回答中是否出现预期数值。例如把「本月餐饮 37 元」答成「上月餐饮 37 元」仍可能通过。**60/60 只表示数值命中**，其中包括模板返回的数字。
+
+v2 复测时，52 道题由模型生成回答，另外 8 道题的回答生成超过 1.5 秒，系统改用查询结果套用模板。两版测试日期不同，不能把耗时差异全部归因于 SQL 编译方式。
+
+### 数字问句专项
+
+原来的 60 道题都没有阿拉伯数字。小程序曾把「12月吃饭花了多少？」当作记账输入。现在[首页分流规则](miniprogram/utils/ask-text.js)先识别问句和查询指令，再拆分多笔记账。「12 月吃饭花了多少」进入查账，「12 月 1 日午饭 30 元」仍进入记账。
+
+前端分流正确后，后端还要区分「超过」和「至少」。[6 道数字题](backend/tools/eval/ask-numeric.jsonl)的[首测](backend/tools/eval/reports/ask-v2-numeric-before-2026-12-29.json)只命中 5 道。问「这个月超过 120 元的支出有几笔」时，编译器用了 `>=`，把刚好 120 元的电费也算了进去，结果从 3 笔变成了 4 笔。
+
+现在意图可以分别指定上下限是否包含临界值，编译器据此选择固定的比较运算符，金额仍通过参数绑定。[复测](backend/tools/eval/reports/ask-v2-numeric-after-2026-12-29.json)查询结果命中 6/6，回答命中 6/6，6 题均由模型生成回答。「超过 120 元」返回 3 笔，「至少 120 元」返回 4 笔。这组题单独计分，未并入 60 题基准。
+
+### 复现步骤
+
+在仓库根目录运行 `node --test tests/ask-text.test.js` 可以单独检查前端分流，无需模型密钥。后端评测会调用外部模型并替换测试账号 `eval_ask_user` 的账单，请先按上文配置独立测试库和 `DEEPSEEK_API_KEY`。仅对可公开的模拟数据开启 `ask-details`，它会在报告中保留逐题回答和结果。
 
 ```bash
-# 如需重新生成种子账单和问句，可先运行下面这条命令
+# 可选：重新生成模拟账单、60 道基准题和 6 道数字题
 # python backend/tools/eval/gen_ask_dataset.py
 (cd backend && sh ./mvnw package -DskipTests)
 
+# 运行基准集。复测数字题时，将数据集改为 backend/tools/eval/ask-numeric.jsonl 并更换输出文件名。
 java -jar backend/target/smart-ledger-backend-1.0.0.jar \
   --spring.profiles.active=dev \
   --spring.main.web-application-type=none \
+  --smartledger.scheduling.enabled=false \
   --smartledger.eval.ask-enabled=true \
+  --smartledger.eval.ask-dataset=classpath:ai/ask-eval.jsonl \
+  --smartledger.eval.ask-details=true \
   --smartledger.eval.ask-output=ask-eval-report.json \
   --smartledger.ai.enabled=true
 ```
 
-在 `backend/` 下运行 `sh ./mvnw test`（Windows 用 `.\mvnw.cmd test`）可以执行后端测试，目前共 196 个用例。
+在 `backend/` 下运行 `sh ./mvnw test`（Windows 用 `.\mvnw.cmd test`）可以执行后端测试，目前共 203 个用例。
 
 ## 快速开始
 
