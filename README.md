@@ -1,5 +1,7 @@
 # 萌萌记账 · smart-ledger
 
+[![CI](https://github.com/gaomeng523/smart-ledger/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gaomeng523/smart-ledger/actions/workflows/ci.yml?query=branch%3Amain)
+
 一个面向个人的智能记账系统，前端是微信小程序，后端用 Spring Boot。可以一句话记多笔账，也可以拍照识别小票。想查账时，直接问「这个月吃饭花了多少？」就行。
 
 小程序已经上线，目前有 40 多位用户。想试试的话，把下面这行复制到微信，发给文件传输助手，点开就能用。
@@ -47,38 +49,51 @@
 ```
 .
 ├── .github/workflows/ci.yml       后端测试与打包、小程序语法检查
-├── docs/                          运行截图、需求、设计、接口与测试文档
-└── Accounting system/
-    ├── backend/                   Spring Boot 后端
-    │   ├── src/main/java/com/smartledger/
-    │   │   ├── controller/        16 个 REST 控制器
-    │   │   ├── service/           业务逻辑
-    │   │   ├── ai/                文本/视觉解析、Prompt 构建、结果校验
-    │   │   ├── ai/ask/            智能问答：Prompt、只读 SQL 守卫、参数化执行
-    │   │   ├── ai/rag/            向量检索：示例库加载、余弦召回、失败降级
-    │   │   ├── ai/eval/           离线评测器（解析三组对照 + 问答评测）
-    │   │   ├── mapper/            MyBatis-Plus 数据访问
-    │   │   ├── entity/ dto/       实体与传输对象
-    │   │   ├── config/            拦截器、缓存、静态资源映射
-    │   │   └── common/            统一响应、异常处理、工具类
-    │   ├── src/test/              单元测试（SQL 守卫、问答编排、答案比对、统计口径）
-    │   ├── tools/eval/            评测集生成脚本与历史报告
-    │   └── src/main/resources/
-    │       ├── ai/                检索示例库与评测集（JSONL）
-    │       ├── db/schema.sql      建表脚本（可重复执行）
-    │       ├── db/data.sql        字典数据（分类、支付渠道）
-    │       └── application*.yml   多环境配置
-    ├── miniprogram/               微信小程序
-    │   ├── pages/                 15 个页面（首页、日历、统计、我的、登录等）
-    │   ├── components/            自定义组件（账单表单、分类选择器、空态、抽屉等）
-    │   ├── utils/                 请求封装、登录鉴权、存储、格式化
-    │   └── config/env.js          环境与接口地址配置
-    └── deploy/                    部署套件
-        ├── nginx/                 站点配置（HTTPS + 反向代理）
-        ├── systemd/               服务单元文件
-        ├── env/                   环境变量模板
-        └── server-setup.sh        服务器初始化脚本
+├── backend/                       Spring Boot 后端
+│   ├── src/main/java/com/smartledger/
+│   │   ├── SmartLedgerApplication.java
+│   │   ├── controller/            HTTP 接口
+│   │   ├── service/               服务接口、登录与鉴权、图片存储、解析日志等基础服务
+│   │   │   └── impl/              业务实现、筛选与解析辅助类、用户数据清理处理器
+│   │   ├── mapper/                MyBatis-Plus 数据访问接口
+│   │   ├── entity/                数据库实体
+│   │   ├── dto/                   request/ 请求与 response/ 响应
+│   │   ├── converter/             账单对象转换
+│   │   ├── interceptor/           JWT 鉴权拦截器
+│   │   ├── ai/
+│   │   │   ├── parse/             账单解析、提示词、校验、缓存与限流
+│   │   │   ├── client/            文本与视觉模型客户端、调用超时与重试
+│   │   │   ├── ask/               智能问答、只读 SQL 校验与参数化执行
+│   │   │   ├── rag/               示例库加载、余弦召回与失败降级
+│   │   │   ├── eval/              解析与问答评测、评测环境校验
+│   │   │   └── dto/               内部模型交互对象
+│   │   ├── config/                全局配置、属性绑定与生产环境校验
+│   │   └── common/                常量、枚举、异常、统一响应与工具类
+│   ├── src/main/resources/
+│   │   ├── ai/                    检索示例库与评测集（JSONL）
+│   │   ├── db/                    建表、字典数据与迁移脚本
+│   │   └── application*.yml       多环境配置
+│   ├── src/test/                  分层测试、接口契约与事务测试
+│   └── tools/eval/                评测集生成脚本与历史报告
+├── miniprogram/                   微信小程序
+│   ├── pages/                     15 个页面，仅 bill/ 分为 list/ 和 detail/
+│   ├── components/                账单表单、分类选择器、抽屉等组件
+│   ├── custom-tab-bar/            自定义底部导航
+│   ├── api/                       后端接口调用
+│   ├── assets/                    静态资源
+│   ├── store/                     共享状态
+│   ├── utils/                     请求封装、登录鉴权、存储与格式化
+│   └── config/                    环境、接口地址与常量
+├── deploy/                        部署套件
+│   ├── assets/                    应用图标
+│   ├── nginx/                     HTTPS 与反向代理
+│   ├── systemd/                   服务单元文件
+│   ├── env/                       环境变量模板
+│   └── server-setup.sh            服务器初始化脚本
+└── docs/                          需求、设计、接口与测试文档
 ```
+
+后端按 Controller、Service、Mapper 三层组织。共 17 个 REST 控制器、47 个接口、12 个 Mapper。日历和统计页通过 `GET /api/bill/stat/daily` 获取筛选后的逐日收支和月度汇总，明细分页不影响统计结果。
 
 ## AI 解析与评测
 
@@ -90,21 +105,21 @@
 | 大模型 | DeepSeek 返回结构化数据，后端校验金额、日期和分类等字段 |
 | 大模型 + RAG | 先用 `text-embedding-v4` 从示例库里找出相似的记账记录，再交给模型参考，默认最多取 3 条 |
 
-为了看看检索对分类有没有帮助，我用[脚本](Accounting%20system/backend/tools/eval/gen_eval_dataset.py)为 54 个二级分类各生成了 4 条记账短句。每类 2 条放进[示例库](Accounting%20system/backend/src/main/resources/ai/rag-bank.jsonl)，另 2 条换个说法用来[测试](Accounting%20system/backend/src/main/resources/ai/eval-test.jsonl)。所以每组实际测试的是 **108 条**。
+为了看看检索对分类有没有帮助，我用[脚本](backend/tools/eval/gen_eval_dataset.py)为 54 个二级分类各生成了 4 条记账短句。每类 2 条放进[示例库](backend/src/main/resources/ai/rag-bank.jsonl)，另 2 条换个说法用来[测试](backend/src/main/resources/ai/eval-test.jsonl)。所以每组实际测试的是 **108 条**。
 
 下面是 2026 年 11 月 26 日的离线评测结果。各组都用同一批短句，模型组使用 `deepseek-flash`。这些数字只反映这批样本上的表现。
 
 | 解析方式 | 金额正确 | 分类正确（Top-1） | 平均耗时 | P95 耗时 | 平均输入 Token |
 |---|---:|---:|---:|---:|---:|
-| [本地规则](Accounting%20system/backend/tools/eval/reports/eval-2026-11-26.json) | 108/108 | 63/108（58.33%） | 3 ms | 1 ms | 0 |
-| [大模型](Accounting%20system/backend/tools/eval/reports/eval-ai-rag-k3-seq-2026-11-26.json) | 108/108 | 88/108（81.48%） | 1351 ms | 2493 ms | 480 |
-| [大模型 + RAG（Top-5）](Accounting%20system/backend/tools/eval/reports/eval-rag-k5-seq-2026-11-26.json) | 108/108 | 99/108（91.67%） | 1968 ms | 5067 ms | 657 |
-| [大模型 + RAG（Top-3）](Accounting%20system/backend/tools/eval/reports/eval-ai-rag-k3-seq-2026-11-26.json) | 108/108 | 102/108（94.44%） | 1891 ms | 4393 ms | 596 |
-| [Top-3 复测](Accounting%20system/backend/tools/eval/reports/eval-rag-k3-seq-rerun-2026-11-26.json) | 108/108 | 99/108（91.67%） | 2004 ms | 4496 ms | 596 |
+| [本地规则](backend/tools/eval/reports/eval-2026-11-26.json) | 108/108 | 63/108（58.33%） | 3 ms | 1 ms | 0 |
+| [大模型](backend/tools/eval/reports/eval-ai-rag-k3-seq-2026-11-26.json) | 108/108 | 88/108（81.48%） | 1351 ms | 2493 ms | 480 |
+| [大模型 + RAG（Top-5）](backend/tools/eval/reports/eval-rag-k5-seq-2026-11-26.json) | 108/108 | 99/108（91.67%） | 1968 ms | 5067 ms | 657 |
+| [大模型 + RAG（Top-3）](backend/tools/eval/reports/eval-ai-rag-k3-seq-2026-11-26.json) | 108/108 | 102/108（94.44%） | 1891 ms | 4393 ms | 596 |
+| [Top-3 复测](backend/tools/eval/reports/eval-rag-k3-seq-rerun-2026-11-26.json) | 108/108 | 99/108（91.67%） | 2004 ms | 4496 ms | 596 |
 
 本地规则的数据来自第一轮测试，模型组的数据来自之后的顺序测试。表中模型组的耗时只包括模型调用和结果校验，检索时间单独统计。点击表中各组名称可以查看原始报告。
 
-如果想自己跑一遍，先准备一个独立的测试库，配置好 `SPRING_DATASOURCE_URL`、`DB_USERNAME`、`DB_PASSWORD` 和模型密钥。两组评测都会调用外部模型，请勿连接生产库。以下命令都在仓库的 `Accounting system/` 目录下执行。
+如果想自己跑一遍，先准备一个独立的测试库，配置好 `SPRING_DATASOURCE_URL`、`DB_USERNAME`、`DB_PASSWORD` 和模型密钥。两组评测命令都在仓库根目录执行，会调用外部模型。请勿连接生产库。
 
 ```bash
 # 仓库里已有评测集，如需重新生成，可先运行下面这条命令
@@ -131,17 +146,43 @@ java -jar backend/target/smart-ledger-backend-1.0.0.jar \
 - 把召回条数从 5 条减到 3 条后，平均输入从 657 个 Token 降到 596 个，少了约 9%。模型调用和校验的 P95 耗时从 5067 ms 降到 4393 ms 和 4496 ms。
 - Top-3 第一次分对了 102 条，复测时和 Top-5 一样，都是 99 条。只看这几次结果，还很难说哪种设置分类更准。考虑到 Top-3 用的 Token 更少，测到的 P95 也更低，就把它设成了默认值。
 
+### 三条分类误判复盘（离线评测）
+
+下面三句话来自[脚本生成的测试集](backend/src/main/resources/ai/eval-test.jsonl)，均为离线样本。对照[模型与 Top-3 首测](backend/tools/eval/reports/eval-ai-rag-k3-seq-2026-11-26.json)和 [Top-3 复测](backend/tools/eval/reports/eval-rag-k3-seq-rerun-2026-11-26.json)，三笔金额都识别正确，差异集中在分类上。
+
+| 输入 | 测试集标注 | 仅模型 | 加检索 · 首测 | 加检索 · 复测 |
+|---|---|---|---|---|
+| 今天高德打车51元 | 打车 | 交通出行 | 打车 | 打车 |
+| 前天买学习资料68元 | 学习工具 | 书籍 | 学习工具 | 书籍 |
+| 买锅碗花了128块 | 家居 | 日用百货 | 日用百货 | 日用百货 |
+
+- **打车只分到了一级。** 看总交通费时数字仍然对，单查打车费就会漏掉这笔。[提示词](backend/src/main/java/com/smartledger/ai/parse/PromptBuilder.java)优先要求二级分类，还会把检索到的示例交给模型参考。[示例库](backend/src/main/resources/ai/rag-bank.jsonl)里有「打车 32」和「出租车，28元，现金付的」。两次加检索都细分正确，报告没有记录逐条召回结果，无法确定是哪条示例起了作用。
+- **学习资料的含义不够明确。** 首测命中，复测又回到了书籍。仅凭「学习资料」很难判断买的是书还是文具。下一轮可以把「买教材」和「买文具」放在一起测，单独跟踪这类含糊的输入。
+- **锅碗连续分错。** 按[分类字典](backend/src/main/resources/db/data.sql)，家居和日用百货都是有效的支出分类，检查编码合法性无法识别这个错误。下一步可以给示例库补一对「买炒锅」和「买纸巾」，保留原句做盲测，同时检查日用百货有没有被误分到家居。
+
 ## 智能账单问答（NL → SQL）
+
+```mermaid
+flowchart TD
+    Q["这个月吃饭花了多少？"] --> M["模型输出 Intent JSON"]
+    M --> I{"严格反序列化为 AskQueryIntent"}
+    I -->|通过| C["AskSqlCompiler 校验口径并编译参数化 SQL"]
+    C --> G{"SqlGuard 编译后校验、执行前复查"}
+    I -->|拒绝| X["终止查询"]
+    G -->|拒绝| X
+    G -->|通过| E["BillQueryExecutor 绑定登录用户 openid<br/>只读事务 · 3 秒超时 · 最多 200 行"]
+    E --> R["只保留允许返回的字段"]
+    R --> A["生成中文回答，超时或失败时用结果模板兜底"]
+```
+
+第一版让模型直接生成 SQL，后端再检查语句。现在模型只描述要查什么，后端决定如何查询。例如「这个月吃饭花了多少」对应本月、餐饮、支出求和。按一级分类查询时，编译器默认把它的二级分类也算进去。
 
 向 `POST /api/ai/ask` 发送 `{"question": "这个月吃饭花了多少"}`，接口会返回中文回答、执行的 SQL、查询结果和耗时。
 
-模型先把问题转成 SQL，后端校验后执行查询，再把结果交给模型组织成中文回答。
+- [AskSqlCompiler](backend/src/main/java/com/smartledger/ai/ask/AskSqlCompiler.java) 拒绝未知字段、重复键和尾随内容。即使模型在 JSON 中多写了 `sql` 或 `openid`，请求也会在执行前被拒绝。
+- [SqlGuard](backend/src/main/java/com/smartledger/ai/ask/SqlGuard.java) 只接受针对 `bill` 表的单表只读查询，检查用户隔离和逻辑删除条件。[执行器](backend/src/main/java/com/smartledger/ai/ask/BillQueryExecutor.java)复查后才绑定当前用户身份。
 
-- `SqlGuard` 检查 SQL 是否为单条只读查询，限制查询表为 `bill`，并检查用户和逻辑删除条件
-- 执行时由服务端绑定当前用户的 `openid`，使用只读事务，查询超时 3 秒，最多返回 200 行
-- 如果模型没能生成回答，就用查询结果直接拼出答复
-
-[2026 年 11 月 26 日的问答评测](Accounting%20system/backend/tools/eval/reports/ask-eval-2026-11-26.json)使用 32 笔预设账单，测试了 60 个问题。
+[2026 年 11 月 26 日的问答评测](backend/tools/eval/reports/ask-eval-2026-11-26.json)用 32 笔预设账单测试了 60 个问题。当时由模型直接生成 SQL，后来才改成由后端生成。下表保留的是旧版结果。
 
 | 指标 | 结果 |
 |---|---|
@@ -150,7 +191,7 @@ java -jar backend/target/smart-ledger-backend-1.0.0.jar \
 | 平均延迟 | 1807 ms |
 | P95 延迟 | 2445 ms |
 
-[评测程序](Accounting%20system/backend/src/main/java/com/smartledger/ai/eval/AskEvalRunner.java)只检查预期数值有没有出现。比如预期是「本月餐饮 37 元」，即使回答成「上月餐饮 37 元」也可能通过，因此 60/60 只代表数值命中，不能说明每句话都答对了。
+[评测程序](backend/src/main/java/com/smartledger/ai/eval/AskEvalRunner.java)只检查预期数值有没有出现。比如预期是「本月餐饮 37 元」，即使回答成「上月餐饮 37 元」也可能通过，因此 60/60 只代表数值命中，不能说明每句话都答对了。
 
 运行问答评测时，程序会先清空测试账号 `eval_ask_user` 的旧账单，再写入预设账单。请使用上面准备的独立测试库。
 
@@ -167,11 +208,9 @@ java -jar backend/target/smart-ledger-backend-1.0.0.jar \
   --smartledger.ai.enabled=true
 ```
 
-在 `backend/` 下运行 `sh ./mvnw test`（Windows 用 `.\mvnw.cmd test`）可以执行后端测试，目前共 24 个用例。
+在 `backend/` 下运行 `sh ./mvnw test`（Windows 用 `.\mvnw.cmd test`）可以执行后端测试，目前共 196 个用例。
 
 ## 快速开始
-
-先在仓库根目录执行 `cd "Accounting system"`。下文的 `backend/`、`miniprogram/` 和 `deploy/` 都在这个目录下。
 
 ### 1. 初始化数据库
 
@@ -183,9 +222,11 @@ mysql --default-character-set=utf8mb4 -uroot -p smart_ledger < "backend/src/main
 
 导入后 `category` 应有 68 条（14 个一级 + 54 个二级），`pay_channel` 5 条。
 
+从旧版升级时，先备份数据库并暂停写入，核对库名后按 [V5 增量迁移脚本](backend/src/main/resources/db/migration_v5_refactor.sql)更新表结构。新建库跳过这一步。
+
 ### 2. 启动后端
 
-本地开发默认加载 `dev` 和 `local` 配置。可以通过环境变量 `DB_USERNAME` 和 `DB_PASSWORD` 设置数据库账号和密码。需要覆盖默认配置时，在 `backend/` 下创建 `application-local.yml`，并从 `backend/` 目录启动服务。
+在 `backend/src/main/resources/` 下创建 `application-local.yml`，填入本地数据库账号和密码。这个文件已加入 `.gitignore`。
 
 ```yaml
 spring:
@@ -216,12 +257,12 @@ sh ./mvnw spring-boot:run
 ### 3. 运行小程序
 
 1. 微信开发者工具导入 `miniprogram`
-2. 仓库默认连接线上服务。本地调试时，将 `miniprogram/config/env.js` 的 `ENV` 改为 `'dev'`，并将 `BASE_URL_MAP.dev` 改为 `'http://127.0.0.1:8080'`
+2. 仓库默认连接线上服务。开发者工具本地调试时，将 `miniprogram/config/env.js` 的 `ENV` 改为 `'dev'`，默认地址为 `http://127.0.0.1:8080`。真机联调时临时改用电脑的局域网地址
 3. 本地调试勾选「不校验合法域名」
 
 ## 环境变量
 
-生产环境（`prod`）通过环境变量配置，详见[配置模板](Accounting%20system/deploy/env/smart-ledger.env.example)。
+生产环境（`prod`）通过环境变量配置，详见[配置模板](deploy/env/smart-ledger.env.example)。
 
 | 变量 | 说明 |
 |---|---|
@@ -241,7 +282,7 @@ sh ./mvnw spring-boot:run
 `deploy/` 里有服务器初始化脚本、systemd 服务文件和 Nginx 配置示例。部署前请先按自己的域名和证书路径调整配置。
 
 ```bash
-# 1. 在 Accounting system 目录下打包，将 jar 上传到服务器的 /opt/smart-ledger/
+# 1. 在仓库根目录打包，将 jar 上传到服务器的 /opt/smart-ledger/
 (cd backend && sh ./mvnw clean package)
 
 # 2. 在服务器上准备环境变量，填好配置后再运行初始化脚本
@@ -262,7 +303,7 @@ nginx -t && systemctl reload nginx
 ## 安全约定
 
 - 密钥一律走环境变量或本地私有配置文件，仓库中只保留 `*.example` 模板
-- `application-local.yml`、`application-prod.yml`、证书私钥、`project.private.config.json` 和 `uploads/` 不提交到仓库
+- `application-local.yml`、`application-prod.yml`、证书私钥、`project.private.config.json`、`uploads/` 均在 `.gitignore` 中
 - 生产部署时，建议让后端 8080 端口只监听本机，通过 Nginx 对外提供 HTTPS 服务
 
 ## 文档
