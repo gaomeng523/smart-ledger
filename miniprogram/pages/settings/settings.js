@@ -11,7 +11,7 @@ const userApi = require('../../api/user');
 const store = require('../../store/index');
 const { STORAGE_KEY } = require('../../config/const');
 
-const VERSION = '1.0.3';
+const { VERSION } = require('../../config/env');
 const MODEL = '本地规则';
 const ASSET_KEY = assetAccounts.STORE_KEY;
 const FIRST_USE_KEY = usage.FIRST_USE_KEY;

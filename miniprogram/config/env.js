@@ -7,8 +7,13 @@
  * 注意：dev 用 127.0.0.1 而非 localhost —— 开发者工具下 localhost 可能被解析为 IPv6/走代理导致请求挂起。
  */
 
-// 当前环境：dev | prod
-const ENV = 'prod';
+// 微信正式版和体验版走线上，开发工具及未知环境默认只访问本机。
+const account = typeof wx !== 'undefined' && typeof wx.getAccountInfoSync === 'function'
+  ? wx.getAccountInfoSync() : null;
+const appInfo = (account && account.miniProgram) || {};
+const ENV = ['release', 'trial'].includes(appInfo.envVersion) ? 'prod' : 'dev';
+// 微信仅在正式版提供可靠的线上版本号，体验与开发共用候选版本。
+const VERSION = (appInfo.envVersion === 'release' && appInfo.version) || '1.2.1';
 
 const BASE_URL_MAP = {
   // 真机联调时替换为电脑的局域网地址，提交前恢复为回环地址
@@ -19,5 +24,6 @@ const BASE_URL_MAP = {
 
 module.exports = {
   ENV,
+  VERSION,
   BASE_URL: BASE_URL_MAP[ENV]
 };

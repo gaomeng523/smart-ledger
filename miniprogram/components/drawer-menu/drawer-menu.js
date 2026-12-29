@@ -10,6 +10,8 @@ const avatar = require('../../utils/avatar');
 const format = require('../../utils/format');
 const usage = require('../../utils/usage');
 
+const { VERSION } = require('../../config/env');
+
 const GROUPS = [
   {
     key: 'ledger',
@@ -60,7 +62,7 @@ Component({
     usedDays: 1,
     monthNum: new Date().getMonth() + 1,
     groups: GROUPS,
-    version: '1.0.3'
+    version: VERSION
   },
 
   lifetimes: {
