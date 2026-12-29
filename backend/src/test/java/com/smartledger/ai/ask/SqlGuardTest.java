@@ -26,7 +26,7 @@ class SqlGuardTest {
         String safe = SqlGuard.normalize(SAFE_AGGREGATE);
 
         assertThat(safe).startsWith("SELECT");
-        assertThat(safe).contains("WHERE deleted = 0 AND openid = :openid");
+        assertThat(safe).contains("WHERE openid = :openid AND deleted = 0");
         assertThat(safe).endsWith("LIMIT 100");
         assertThat(safe).doesNotContain(";");
     }
@@ -112,6 +112,22 @@ class SqlGuardTest {
                         + " GROUP BY category_code ORDER BY total DESC LIMIT 5");
 
         assertThat(safe).contains("GROUP BY category_code").endsWith("LIMIT 5");
+    }
+
+    @Test
+    @DisplayName("仅允许顶层固定隔离条件，不接受删除标记变体、派生表及敏感字段别名")
+    void onlyAllowsCanonicalBoundary() {
+        String base = "SELECT amount FROM bill WHERE openid = :openid";
+        for (String suffix : new String[]{" AND deleted IS NOT NULL", " AND deleted <> 1",
+                " AND deleted = 0 OR bill_type = 1", " OR amount > 0", " AND deleted = 0 = 0",
+                " AND deleted = 0 AND (deleted = 1)", " AND amount IN (SELECT amount FROM bill)",
+                " ORDER BY deleted", " LIMIT 1, 500", " AND deleted = 0.1"}) {
+            assertRejected(base + suffix);
+        }
+        assertRejected("SELECT amount FROM (SELECT amount FROM bill) b WHERE openid = :openid");
+        assertRejected("SELECT * FROM bill WHERE openid = :openid");
+        assertRejected("SELECT image_url AS total FROM bill WHERE openid = :openid");
+        assertRejected("SELECT deleted AS total FROM bill WHERE openid = :openid");
     }
 
     private void assertRejected(String sql) {

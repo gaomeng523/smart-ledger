@@ -2,74 +2,65 @@ package com.smartledger.ai.ask;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.smartledger.ai.client.DeepSeekClient;
 import com.smartledger.ai.dto.DeepSeekResult;
+import com.smartledger.ai.parse.UserRateLimiter;
 import com.smartledger.common.enums.ErrorCode;
 import com.smartledger.common.exception.BizException;
 import com.smartledger.config.AiProperties;
 import com.smartledger.dto.response.AskAnswerDTO;
 import com.smartledger.service.AiParseLogService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
- * 智能账单问答：自然语言 → 查询 SQL → 只读执行 → 中文回答。
+ * 智能账单问答：自然语言 → 结构化意图 → 服务端编译 SQL → 只读执行 → 中文回答。
  *
- * <p>两段式调用：第一段让模型产出 SQL（受 {@link SqlGuard} 硬约束），
+ * <p>两段式调用：第一段让模型产出查询意图（由 {@link AskSqlCompiler} 编译），
  * 第二段把结果集转成口语化回答；回答生成失败时用结果集模板兜底，保证接口可用。</p>
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class AskService {
 
-    private static final int SQL_MAX_TOKENS = 512;
+    private static final int INTENT_MAX_TOKENS = 512;
 
     private static final int ANSWER_MAX_TOKENS = 256;
 
     /** 喂给回答模型的明细行数上限，避免长结果把 Prompt 撑爆 */
     private static final int ANSWER_ROW_LIMIT = 10;
 
+    private static final Set<String> PUBLIC_COLUMNS = Set.of(
+            "record_date", "bill_type", "category_code", "pay_channel_code", "amount",
+            "income", "expense", "balance", "bill_count", "total", "bucket", "first_total", "second_total", "difference",
+            "first_count", "second_count", "count_difference");
+
     private final DeepSeekClient deepSeekClient;
     private final AskPromptBuilder askPromptBuilder;
     private final BillQueryExecutor billQueryExecutor;
+    private final AskSqlCompiler compiler;
     private final AiParseLogService aiParseLogService;
     private final AiProperties aiProperties;
     private final ObjectMapper objectMapper;
 
-    private final Cache<String, AtomicInteger> rateLimitCache = Caffeine.newBuilder()
-            .expireAfterWrite(Duration.ofMinutes(1))
-            .maximumSize(10000)
-            .build();
-
-    public AskService(DeepSeekClient deepSeekClient,
-                      AskPromptBuilder askPromptBuilder,
-                      BillQueryExecutor billQueryExecutor,
-                      AiParseLogService aiParseLogService,
-                      AiProperties aiProperties,
-                      ObjectMapper objectMapper) {
-        this.deepSeekClient = deepSeekClient;
-        this.askPromptBuilder = askPromptBuilder;
-        this.billQueryExecutor = billQueryExecutor;
-        this.aiParseLogService = aiParseLogService;
-        this.aiProperties = aiProperties;
-        this.objectMapper = objectMapper;
-    }
+    private final UserRateLimiter rateLimiter;
 
     /**
      * 面向接口的问答入口：带单用户限流。
      */
     public AskAnswerDTO ask(String openid, String question) {
-        checkRateLimit(openid);
+        rateLimiter.check(UserRateLimiter.Scene.ASK, openid);
         return answer(openid, question);
     }
 
@@ -80,14 +71,19 @@ public class AskService {
         if (!aiProperties.isEnabled()) {
             throw new BizException(ErrorCode.AI_PARSE_FAILED, "智能问答暂未开启");
         }
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         try {
+            // 1. 模型只能选择查询口径，不能提供 SQL 或用户身份
             DeepSeekResult plan = deepSeekClient.chatContent(
-                    askPromptBuilder.buildSqlPrompt(), question, SQL_MAX_TOKENS);
-            String safeSql = normalizeSql(question, plan.getContent());
-            List<Map<String, Object>> rows = billQueryExecutor.execute(openid, safeSql);
-            String answer = buildAnswer(question, rows);
-            long cost = System.currentTimeMillis() - start;
+                    askPromptBuilder.buildIntentPrompt(), question, INTENT_MAX_TOKENS);
+            AskSqlCompiler.Query query = compiler.compile(plan.getContent());
+
+            // 2. 接口与回答模型共用过滤后的数据，避免内部字段进入任一出口
+            List<Map<String, Object>> rows = publicRows(billQueryExecutor.execute(openid, query));
+            // 3. 查询结果优先，整次问答留出约两秒给网关及小程序传输。
+            long remaining = 13000 - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            String answer = remaining < 200 ? fallbackAnswer(rows) : buildAnswer(question, rows, remaining);
+            long cost = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 
             aiParseLogService.record(openid, "[问答]" + question, plan.getContent(),
                     aiProperties.getModel(), true, null, null, cost,
@@ -95,69 +91,44 @@ public class AskService {
 
             AskAnswerDTO dto = new AskAnswerDTO();
             dto.setAnswer(answer);
-            dto.setSql(safeSql);
+            dto.setSql(query.sql());
             dto.setRows(rows);
             dto.setLatencyMs(cost);
             return dto;
         } catch (BizException e) {
             aiParseLogService.record(openid, "[问答]" + question, null,
                     aiProperties.getModel(), false, String.valueOf(e.getCode()), e.getMessage(),
-                    System.currentTimeMillis() - start, null, null);
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), null, null);
             throw e;
         }
     }
 
-    /**
-     * 校验模型产出的 SQL；被拦截时把原始输出打进日志，便于定位是模型跑偏还是守卫过严。
-     */
-    private String normalizeSql(String question, String content) {
-        String rawSql = extractSql(content);
-        try {
-            return SqlGuard.normalize(rawSql);
-        } catch (BizException e) {
-            log.warn("问答 SQL 被拦截: question={}, raw={}", question, abbreviate(rawSql));
-            throw e;
+    private List<Map<String, Object>> publicRows(List<Map<String, Object>> results) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map<String, Object> result : results) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            result.forEach((key, value) -> {
+                if (PUBLIC_COLUMNS.contains(key.toLowerCase(Locale.ROOT))) {
+                    row.put(key, value);
+                }
+            });
+            rows.add(row);
         }
+        return rows;
     }
 
-    private String abbreviate(String text) {
-        if (text == null) {
-            return "";
-        }
-        return text.length() <= 300 ? text : text.substring(0, 300) + "...";
-    }
-
-    /**
-     * 从模型输出里取 SQL：优先解析 JSON 的 sql 字段，其次把整段文本当 SQL 交给守卫校验。
-     */
-    private String extractSql(String content) {
-        if (content == null || content.isBlank()) {
-            throw new BizException(ErrorCode.AI_OUTPUT_INVALID, "模型未返回查询语句");
-        }
-        try {
-            JsonNode node = objectMapper.readTree(content);
-            String sql = node.path("sql").asText("");
-            if (!sql.isBlank()) {
-                return sql;
-            }
-        } catch (Exception ignored) {
-            // 非 JSON 输出：按原始 SQL 处理，交给 SqlGuard 判定
-        }
-        return content.trim();
-    }
-
-    private String buildAnswer(String question, List<Map<String, Object>> rows) {
+    private String buildAnswer(String question, List<Map<String, Object>> rows, long remainingMs) {
         String rowsJson = serializeRows(rows);
         try {
-            DeepSeekResult result = deepSeekClient.chatContent(
-                    askPromptBuilder.buildAnswerPrompt(rowsJson), question, ANSWER_MAX_TOKENS);
+            DeepSeekResult result = deepSeekClient.polish(
+                    askPromptBuilder.buildAnswerPrompt(rowsJson), question, ANSWER_MAX_TOKENS, remainingMs);
             JsonNode node = objectMapper.readTree(result.getContent());
             String answer = node.path("answer").asText("");
             if (!answer.isBlank()) {
                 return answer.trim();
             }
         } catch (Exception e) {
-            log.warn("问答回答生成失败，使用模板兜底: {}", e.getMessage());
+            log.warn("platform=DEEPSEEK type={}", e.getClass().getSimpleName());
         }
         return fallbackAnswer(rows);
     }
@@ -206,18 +177,10 @@ public class AskService {
     }
 
     private String unitOf(String column) {
-        String lower = column.toLowerCase(Locale.ROOT);
-        return lower.contains("count") || lower.contains("num") || column.contains("笔") ? " 笔" : " 元";
-    }
-
-    private void checkRateLimit(String openid) {
-        int limit = aiProperties.getRateLimitPerMinute();
-        if (limit <= 0) {
-            return;
-        }
-        AtomicInteger counter = rateLimitCache.get(openid, key -> new AtomicInteger());
-        if (counter.incrementAndGet() > limit) {
-            throw new BizException(ErrorCode.PARSE_TOO_FREQUENT);
-        }
+        return switch (column.toLowerCase(Locale.ROOT)) {
+            case "bill_count", "first_count", "second_count", "count_difference" -> " 笔";
+            case "bucket", "bill_type", "record_date", "category_code", "pay_channel_code" -> "";
+            default -> " 元";
+        };
     }
 }

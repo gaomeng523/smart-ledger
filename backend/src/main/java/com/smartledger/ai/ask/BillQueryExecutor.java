@@ -42,12 +42,14 @@ public class BillQueryExecutor {
      * @param openid 当前登录用户，绑定到 SQL 里的 :openid，调用方无法伪造
      */
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> execute(String openid, String safeSql) {
-        MapSqlParameterSource params = new MapSqlParameterSource(SqlGuard.OPENID_PARAM, openid);
+    public List<Map<String, Object>> execute(String openid, AskSqlCompiler.Query query) {
+        String safeSql = SqlGuard.normalize(query.sql());
+        MapSqlParameterSource params = new MapSqlParameterSource(query.params())
+                .addValue(SqlGuard.OPENID_PARAM, openid);
         try {
             return jdbcTemplate.queryForList(safeSql, params);
         } catch (DataAccessException e) {
-            log.warn("问答 SQL 执行失败: sql={}, error={}", safeSql, e.getMostSpecificCause().getMessage());
+            log.warn("问答 SQL 执行失败: {}", e.getClass().getSimpleName());
             throw new BizException(ErrorCode.AI_OUTPUT_INVALID, "查询执行失败，请换个问法试试");
         }
     }
