@@ -7,6 +7,7 @@ import com.smartledger.ai.ask.AskService;
 import com.smartledger.common.util.DateUtils;
 import com.smartledger.config.AiProperties;
 import com.smartledger.dto.response.AskAnswerDTO;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -40,18 +41,20 @@ import java.util.Map;
  * </ul>
  * 同时输出平均耗时与 P95 延迟。
  *
- * <p>用法：java -jar app.jar --spring.profiles.active=prod \
+ * <p>用法：java -jar app.jar --spring.profiles.active=dev \
  *   --spring.main.web-application-type=none --smartledger.eval.ask-enabled=true \
  *   --smartledger.ai.enabled=true --smartledger.ai.rate-limit-per-minute=0</p>
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "smartledger.eval", name = "ask-enabled", havingValue = "true")
 public class AskEvalRunner implements ApplicationRunner {
 
     private final AskService askService;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final EvalEnvironmentGuard evalGuard;
     private final AiProperties aiProperties;
 
     @Value("${smartledger.eval.ask-dataset:classpath:ai/ask-eval.jsonl}")
@@ -69,18 +72,9 @@ public class AskEvalRunner implements ApplicationRunner {
     @Value("${smartledger.eval.ask-seed-enabled:true}")
     private boolean seedEnabled;
 
-    public AskEvalRunner(AskService askService,
-                         JdbcTemplate jdbcTemplate,
-                         ObjectMapper objectMapper,
-                         AiProperties aiProperties) {
-        this.askService = askService;
-        this.jdbcTemplate = jdbcTemplate;
-        this.objectMapper = objectMapper;
-        this.aiProperties = aiProperties;
-    }
-
     @Override
     public void run(ApplicationArguments args) throws Exception {
+        evalGuard.checkAccount(openid);
         int seeded = seedEnabled ? seedBills() : 0;
         List<AskItem> dataset = loadDataset();
         log.info("问答评测集加载完成: {} 条，种子账单 {} 条，模型 {}", dataset.size(), seeded, aiProperties.getModel());
@@ -140,8 +134,10 @@ public class AskEvalRunner implements ApplicationRunner {
      * 写入固定种子账单：openid 为评测专用账号，按「相对当前月」的偏移换算真实日期。
      */
     private int seedBills() throws Exception {
-        jdbcTemplate.update("DELETE FROM bill WHERE openid = ?", openid);
+        // 1. 先读取种子文件，避免文件缺失时误清空评测账单
         List<JsonNode> seeds = loadJsonLines(seedPath);
+        // 2. 仅替换已通过环境与账号校验的评测数据
+        jdbcTemplate.update("DELETE FROM bill WHERE openid = ?", openid);
         int count = 0;
         for (JsonNode node : seeds) {
             YearMonth month = YearMonth.now().plusMonths(node.path("monthOffset").asInt());

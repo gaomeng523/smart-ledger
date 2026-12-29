@@ -2,15 +2,16 @@ package com.smartledger.ai.eval;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.smartledger.ai.AiParseService;
 import com.smartledger.ai.client.DeepSeekClient;
-import com.smartledger.ai.ParseResultValidator;
-import com.smartledger.ai.PromptBuilder;
 import com.smartledger.ai.dto.DeepSeekResult;
+import com.smartledger.ai.parse.AiParseService;
+import com.smartledger.ai.parse.ParseResultValidator;
+import com.smartledger.ai.parse.PromptBuilder;
 import com.smartledger.ai.rag.RagExample;
 import com.smartledger.ai.rag.RagService;
 import com.smartledger.config.AiProperties;
 import com.smartledger.dto.response.ParseResultDTO;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -37,11 +38,12 @@ import java.util.stream.Collectors;
  * <p>对同一份标注集跑三条链路并输出指标：本地规则、纯大模型、大模型 + RAG 检索。
  * 指标包含金额准确率、分类 Top-1、全字段通过率、平均/P95 延迟与 token 消耗。</p>
  *
- * <p>用法：java -jar app.jar --spring.profiles.active=prod \
+ * <p>用法：java -jar app.jar --spring.profiles.active=dev \
  *   --spring.main.web-application-type=none --smartledger.eval.enabled=true ...</p>
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "smartledger.eval", name = "enabled", havingValue = "true")
 public class EvalRunner implements ApplicationRunner {
 
@@ -52,6 +54,7 @@ public class EvalRunner implements ApplicationRunner {
     private final RagService ragService;
     private final AiProperties aiProperties;
     private final ObjectMapper objectMapper;
+    private final EvalEnvironmentGuard evalGuard;
 
     @org.springframework.beans.factory.annotation.Value("${smartledger.eval.dataset:classpath:ai/eval-test.jsonl}")
     private String datasetPath;
@@ -63,24 +66,9 @@ public class EvalRunner implements ApplicationRunner {
     @org.springframework.beans.factory.annotation.Value("${smartledger.eval.output:/tmp/eval-report.json}")
     private String outputPath;
 
-    public EvalRunner(AiParseService aiParseService,
-                      DeepSeekClient deepSeekClient,
-                      PromptBuilder promptBuilder,
-                      ParseResultValidator validator,
-                      RagService ragService,
-                      AiProperties aiProperties,
-                      ObjectMapper objectMapper) {
-        this.aiParseService = aiParseService;
-        this.deepSeekClient = deepSeekClient;
-        this.promptBuilder = promptBuilder;
-        this.validator = validator;
-        this.ragService = ragService;
-        this.aiProperties = aiProperties;
-        this.objectMapper = objectMapper;
-    }
-
     @Override
     public void run(ApplicationArguments args) throws Exception {
+        evalGuard.checkEnvironment();
         List<EvalItem> dataset = loadDataset();
         List<String> selected = Arrays.stream(modeList.split(","))
                 .map(String::trim)

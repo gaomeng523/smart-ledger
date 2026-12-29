@@ -1,7 +1,5 @@
 package com.smartledger.controller;
 
-import com.smartledger.common.enums.ErrorCode;
-import com.smartledger.common.exception.BizException;
 import com.smartledger.common.result.R;
 import com.smartledger.common.util.UserContext;
 import com.smartledger.dto.response.UploadResultDTO;
@@ -17,9 +15,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 
 /**
@@ -39,9 +34,8 @@ public class UploadController {
      */
     @PostMapping("/image")
     public R<UploadResultDTO> uploadImage(@RequestParam("file") MultipartFile file) {
-        // 登录校验（未登录会抛 401）
-        UserContext.requireOpenid();
-        return R.ok(new UploadResultDTO(imageStorageService.store(file).url()));
+        String url = imageStorageService.store(UserContext.requireOpenid(), file).url();
+        return R.ok(new UploadResultDTO(url));
     }
 
     /**
@@ -51,17 +45,10 @@ public class UploadController {
      */
     @GetMapping("/image")
     public ResponseEntity<byte[]> viewImage(@RequestParam("path") String path) {
-        UserContext.requireOpenid();
-        Path file = imageStorageService.resolvePath(path);
-        byte[] bytes;
-        try {
-            bytes = Files.readAllBytes(file);
-        } catch (IOException e) {
-            throw new BizException(ErrorCode.SYSTEM_ERROR, "图片读取失败");
-        }
+        ImageStorageService.StoredImage image = imageStorageService.readOwnedImage(UserContext.requireOpenid(), path);
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(imageStorageService.mimeType(path)))
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)))
-                .body(bytes);
+                .contentType(MediaType.parseMediaType(image.mimeType()))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate())
+                .body(image.bytes());
     }
 }

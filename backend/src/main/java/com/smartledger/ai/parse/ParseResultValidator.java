@@ -1,4 +1,4 @@
-package com.smartledger.ai;
+package com.smartledger.ai.parse;
 
 import com.smartledger.ai.dto.AiRawResponse;
 import com.smartledger.common.util.DateUtils;

@@ -1,6 +1,6 @@
 package com.smartledger.controller;
 
-import com.smartledger.ai.AiParseService;
+import com.smartledger.ai.parse.AiParseService;
 import com.smartledger.common.result.PageResult;
 import com.smartledger.common.result.R;
 import com.smartledger.common.util.UserContext;

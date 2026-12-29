@@ -2,123 +2,144 @@ package com.smartledger.service;
 
 import com.smartledger.common.enums.ErrorCode;
 import com.smartledger.common.exception.BizException;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
+import com.smartledger.entity.UploadFile;
+import com.smartledger.mapper.UploadFileMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.nio.file.Files;
-import java.time.LocalDate;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * 账单图片落盘：校验格式与大小，按「年/月」分目录存储，返回相对访问地址。
+ * 小票图片归属服务，负责上传登记、授权读取、账单绑定与提交后清理。
  */
-@Slf4j
-@Component
+@Service
+@RequiredArgsConstructor
 public class ImageStorageService {
 
-    private static final Set<String> ALLOWED_EXT = Set.of("jpg", "jpeg", "png", "webp", "gif");
-    private static final Map<String, String> MIME_TYPES = Map.of(
-            "jpg", "image/jpeg",
-            "jpeg", "image/jpeg",
-            "png", "image/png",
-            "webp", "image/webp",
-            "gif", "image/gif");
-    private static final long MAX_SIZE = 5 * 1024 * 1024L;
-
-    @Value("${smartledger.upload.dir:./uploads}")
-    private String uploadDir;
+    private final ImageFileStore files;
+    private final UploadFileMapper uploadFileMapper;
 
     /**
-     * 保存图片并返回地址与内容，便于调用方直接送去识别，避免二次读盘。
+     * 保存图片并返回地址与内容。单独提交归属记录，确保 OCR 失败后仍可手动记账。
      */
-    public StoredImage store(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "请选择要上传的图片");
-        }
-        if (file.getSize() > MAX_SIZE) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "图片不能超过 5MB");
-        }
-        String ext = resolveExt(file.getOriginalFilename());
-        if (!ALLOWED_EXT.contains(ext)) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "仅支持 jpg/png/webp/gif 格式图片");
-        }
-
-        LocalDate now = LocalDate.now();
-        String subPath = now.getYear() + "/" + String.format("%02d", now.getMonthValue());
-        String fileName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
-
-        byte[] bytes;
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public StoredImage store(String openid, MultipartFile file) {
+        // 1. 先校验并落盘，再登记上传归属
+        StoredImage image = files.write(file);
         try {
-            bytes = file.getBytes();
-            if (!matchesMagic(bytes, ext)) {
-                throw new BizException(ErrorCode.PARAM_ERROR, "图片内容与扩展名不匹配");
+            UploadFile record = new UploadFile();
+            record.setOpenid(openid);
+            record.setFilePath(image.url());
+            record.setOriginalName(file.getOriginalFilename());
+            record.setContentType(image.mimeType());
+            record.setFileSize((long) image.bytes().length);
+            record.setStatus(0);
+            if (uploadFileMapper.insert(record) != 1) {
+                throw new BizException(ErrorCode.SYSTEM_ERROR, "图片登记失败");
             }
-            java.io.File dir = new java.io.File(uploadDir, subPath);
-            if (!dir.exists() && !dir.mkdirs()) {
-                throw new BizException(ErrorCode.SYSTEM_ERROR, "图片目录创建失败");
+
+            // 2. 插入失败立即补偿，事务最终回滚时也清理未登记的文件
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_ROLLED_BACK) {
+                            files.deleteQuietly(image.url());
+                        }
+                    }
+                });
             }
-            Files.write(new java.io.File(dir, fileName).toPath(), bytes);
-        } catch (BizException e) {
+            return image;
+        } catch (RuntimeException e) {
+            files.deleteQuietly(image.url());
             throw e;
-        } catch (Exception e) {
-            log.warn("图片保存失败: {}", e.getMessage());
-            throw new BizException(ErrorCode.SYSTEM_ERROR, "图片保存失败，请重试");
         }
-
-        String url = "/uploads/" + subPath + "/" + fileName;
-        return new StoredImage(url, MIME_TYPES.get(ext), bytes);
     }
 
-    /**
-     * 将相对地址解析为磁盘路径，供鉴权后的读取接口使用。
-     * 拒绝 ../ 等越界路径，且只允许上传目录下的图片文件。
-     */
-    public java.nio.file.Path resolvePath(String url) {
-        if (url == null || !url.startsWith("/uploads/") || !ALLOWED_EXT.contains(resolveExt(url))) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "图片地址不合法");
-        }
-        java.nio.file.Path base = java.nio.file.Paths.get(uploadDir).toAbsolutePath().normalize();
-        java.nio.file.Path target = base.resolve(url.substring("/uploads/".length())).normalize();
-        if (!target.startsWith(base) || !Files.isRegularFile(target)) {
-            throw new BizException(ErrorCode.NOT_FOUND, "图片不存在");
-        }
-        return target;
+    public StoredImage readOwnedImage(String openid, String path) {
+        files.validatePath(path);
+        requireOwned(uploadFileMapper.findByPath(path), openid, ErrorCode.NOT_FOUND);
+        return files.read(path);
     }
 
-    /**
-     * 由相对地址推断 MIME 类型。
-     */
-    public String mimeType(String url) {
-        return MIME_TYPES.getOrDefault(resolveExt(url), "application/octet-stream");
+    private void requireOwned(UploadFile record, String openid, ErrorCode missing) {
+        if (record == null || record.getStatus() == null || record.getStatus() == 2) {
+            throw new BizException(missing, "图片不存在");
+        }
+        if (!openid.equals(record.getOpenid())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权访问该图片");
+        }
     }
 
-    /**
-     * 校验文件头，防止把任意文件改扩展名后上传。
-     */
-    private boolean matchesMagic(byte[] b, String ext) {
-        if (b == null || b.length < 12) {
-            return false;
+    /** 与账单写入同一事务，已绑定本账单的图片允许重复提交。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void bind(String openid, String path, Long billId) {
+        files.validatePath(path);
+        UploadFile record = uploadFileMapper.lockByPath(path);
+        requireOwned(record, openid, ErrorCode.PARAM_ERROR);
+        if (billId == null) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "账单未保存");
         }
-        return switch (ext) {
-            case "jpg", "jpeg" -> (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8;
-            case "png" -> (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
-            case "gif" -> b[0] == 'G' && b[1] == 'I' && b[2] == 'F';
-            case "webp" -> b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
-                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
-            default -> false;
-        };
+        if (record.getStatus() == 1 && billId.equals(record.getBoundBillId())) {
+            return;
+        }
+        if (record.getStatus() != 0 || uploadFileMapper.bind(record.getId(), openid, billId) != 1) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "图片已被其他账单绑定");
+        }
     }
 
-    private String resolveExt(String name) {
-        if (name == null) {
-            return "";
+    /** 只解除当前用户、当前账单的绑定，兼容尚未回填的历史图片。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void unbind(String openid, String path, Long billId) {
+        if (StringUtils.hasText(path)) {
+            uploadFileMapper.unbind(path, openid, billId);
         }
-        int dot = name.lastIndexOf('.');
-        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase();
+    }
+
+    /** 用户重置时先标记不可访问，物理删除延后到事务成功提交。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reset(String openid) {
+        List<String> paths = new ArrayList<>();
+        for (UploadFile record : uploadFileMapper.lockForReset(openid)) {
+            if (uploadFileMapper.markCleaned(record.getId(), openid) == 1) {
+                paths.add(record.getFilePath());
+            }
+        }
+        deleteAfterCommit(paths);
+    }
+
+    /** 每小时清理一批超过 24 小时仍未绑定的小票，条件更新避免误删刚绑定的图片。 */
+    @Scheduled(cron = "0 17 * * * *")
+    @Transactional(rollbackFor = Exception.class)
+    public void cleanupExpired() {
+        LocalDateTime cutoff = LocalDateTime.now().minusHours(24);
+        List<String> paths = new ArrayList<>();
+        for (UploadFile record : uploadFileMapper.findExpired(cutoff)) {
+            if (uploadFileMapper.expire(record.getId(), cutoff) == 1) {
+                paths.add(record.getFilePath());
+            }
+        }
+        deleteAfterCommit(paths);
+    }
+
+    private void deleteAfterCommit(List<String> paths) {
+        if (!paths.isEmpty()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    paths.forEach(files::deleteQuietly);
+                }
+            });
+        }
     }
 
     /**

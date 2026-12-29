@@ -1,16 +1,39 @@
 # 本地开发环境覆盖项
 # 说明：无真实微信小程序凭据时，开启 mock 登录，用 code 直接生成 openid，便于本地联调。
 #       生产环境（prod）必须关闭 mock-enabled。
+spring:
+  config:
+    activate:
+      on-profile: "!prod"
+  datasource:
+    username: ${DB_USERNAME:root}
+
 smartledger:
+  jwt:
+    # 未配置开发密钥时仅本次启动有效，重启后需重新登录。
+    secret: ${JWT_SECRET:${random.uuid}}
+  cors:
+    allowed-origin-patterns:
+      - "http://localhost:[*]"
+      - "http://127.0.0.1:[*]"
   wx:
-    mock-enabled: true
+    mock-enabled: ${WX_MOCK_ENABLED:true}
   ai:
     enabled: ${AI_ENABLED:false}
 
 mybatis-plus:
   configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
 
 logging:
   level:
     com.smartledger: debug
+    com.smartledger.mapper: info
+
+---
+# 私有配置不进入 classpath，从 backend 目录启动时仍可按原路径读取。
+spring:
+  config:
+    activate:
+      on-profile: "local & !prod"
+    import: "optional:file:./src/main/resources/application-local.yml"
