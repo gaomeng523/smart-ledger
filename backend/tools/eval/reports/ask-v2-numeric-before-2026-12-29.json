@@ -1,0 +1,88 @@
+{
+  "mode" : "ask",
+  "pipeline" : "v2-intent-sql",
+  "model" : "deepseek-flash",
+  "seedBills" : 32,
+  "datasetSize" : 6,
+  "completed" : 6,
+  "executionHits" : 5,
+  "answerHits" : 5,
+  "executionAccuracy" : 83.33,
+  "answerAccuracy" : 83.33,
+  "avgLatencyMs" : 2207,
+  "p95LatencyMs" : 2678,
+  "failures" : [ {
+    "question" : "这个月超过120元的支出有几笔？",
+    "expect" : 3,
+    "execOk" : false,
+    "answerOk" : false,
+    "latencyMs" : 2402,
+    "sql" : "SELECT COUNT(*) AS bill_count FROM bill WHERE openid = :openid AND deleted = 0 AND (bill_type = :billType AND amount >= :minAmount AND record_date >= :start0 AND record_date < :end0) LIMIT 100",
+    "answer" : "这个月超过120元的支出有4笔。",
+    "rows" : [ {
+      "bill_count" : 4
+    } ]
+  } ],
+  "details" : [ {
+    "question" : "这个月超过100元的支出有几笔？",
+    "expect" : 4,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2441,
+    "answer" : "这个月超过100元的支出共有4笔。",
+    "rows" : [ {
+      "bill_count" : 4
+    } ]
+  }, {
+    "question" : "这个月不超过50元的支出有几笔？",
+    "expect" : 7,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1769,
+    "answer" : "这个月不超过50元的支出有7笔。",
+    "rows" : [ {
+      "bill_count" : 7
+    } ]
+  }, {
+    "question" : "最近3个月一共花了多少钱？",
+    "expect" : 12925.4,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1660,
+    "answer" : "最近3个月一共花了12925.40元。",
+    "rows" : [ {
+      "total" : 12925.40
+    } ]
+  }, {
+    "question" : "这个月1号到10号一共花了多少钱？",
+    "expect" : 3596.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2292,
+    "answer" : "这个月1号到10号一共花了3596.50元。",
+    "rows" : [ {
+      "total" : 3596.50
+    } ]
+  }, {
+    "question" : "这个月超过120元的支出有几笔？",
+    "expect" : 3,
+    "execOk" : false,
+    "answerOk" : false,
+    "latencyMs" : 2402,
+    "sql" : "SELECT COUNT(*) AS bill_count FROM bill WHERE openid = :openid AND deleted = 0 AND (bill_type = :billType AND amount >= :minAmount AND record_date >= :start0 AND record_date < :end0) LIMIT 100",
+    "answer" : "这个月超过120元的支出有4笔。",
+    "rows" : [ {
+      "bill_count" : 4
+    } ]
+  }, {
+    "question" : "这个月支出至少120元的有几笔？",
+    "expect" : 4,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2678,
+    "answer" : "查询结果：bill_count 4 笔。",
+    "rows" : [ {
+      "bill_count" : 4
+    } ]
+  } ]
+}

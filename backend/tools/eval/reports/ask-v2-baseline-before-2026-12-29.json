@@ -1,0 +1,634 @@
+{
+  "mode" : "ask",
+  "pipeline" : "v2-intent-sql",
+  "model" : "deepseek-flash",
+  "seedBills" : 32,
+  "datasetSize" : 60,
+  "completed" : 60,
+  "executionHits" : 60,
+  "answerHits" : 60,
+  "executionAccuracy" : 100.0,
+  "answerAccuracy" : 100.0,
+  "avgLatencyMs" : 2135,
+  "p95LatencyMs" : 2906,
+  "failures" : [ ],
+  "details" : [ {
+    "question" : "这个月我一共花了多少钱？",
+    "expect" : 4366.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1963,
+    "answer" : "这个月你一共花了4366.50元。",
+    "rows" : [ {
+      "total" : 4366.50
+    } ]
+  }, {
+    "question" : "这个月收入是多少？",
+    "expect" : 12120,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2260,
+    "answer" : "这个月收入是12120.00元。",
+    "rows" : [ {
+      "total" : 12120.00
+    } ]
+  }, {
+    "question" : "这个月结余多少？",
+    "expect" : 7753.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1952,
+    "answer" : "这个月结余7753.50元。",
+    "rows" : [ {
+      "total" : 7753.50
+    } ]
+  }, {
+    "question" : "这个月记了多少笔账？",
+    "expect" : 14,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1512,
+    "answer" : "这个月一共记了 14 笔账。",
+    "rows" : [ {
+      "bill_count" : 14
+    } ]
+  }, {
+    "question" : "上个月总支出是多少？",
+    "expect" : 4969,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1724,
+    "answer" : "上个月总支出是4969.00元。",
+    "rows" : [ {
+      "total" : 4969.00
+    } ]
+  }, {
+    "question" : "上个月收入多少？",
+    "expect" : 12000,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1708,
+    "answer" : "上个月收入是12000.00元。",
+    "rows" : [ {
+      "total" : 12000.00
+    } ]
+  }, {
+    "question" : "上个月结余是多少？",
+    "expect" : 7031,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2820,
+    "answer" : "查询结果：total 7031.00 元。",
+    "rows" : [ {
+      "total" : 7031.00
+    } ]
+  }, {
+    "question" : "上个月一共记了几笔？",
+    "expect" : 8,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1420,
+    "answer" : "上个月一共记了 8 笔。",
+    "rows" : [ {
+      "bill_count" : 8
+    } ]
+  }, {
+    "question" : "上上个月花了多少钱？",
+    "expect" : 3589.9,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1986,
+    "answer" : "上上个月一共花了3589.90元。",
+    "rows" : [ {
+      "total" : 3589.90
+    } ]
+  }, {
+    "question" : "上上个月收入多少？",
+    "expect" : 9500,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1778,
+    "answer" : "上上个月收入是9500.00元。",
+    "rows" : [ {
+      "total" : 9500.00
+    } ]
+  }, {
+    "question" : "上上个月结余多少？",
+    "expect" : 5910.1,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1935,
+    "answer" : "上上个月结余5910.10元。",
+    "rows" : [ {
+      "total" : 5910.10
+    } ]
+  }, {
+    "question" : "上上个月有几笔账单？",
+    "expect" : 6,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2394,
+    "answer" : "上上个月共有6笔账单。",
+    "rows" : [ {
+      "bill_count" : 6
+    } ]
+  }, {
+    "question" : "这个月吃饭花了多少？",
+    "expect" : 272.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1743,
+    "answer" : "这个月吃饭一共花了272.50元。",
+    "rows" : [ {
+      "total" : 272.50
+    } ]
+  }, {
+    "question" : "这个月交通花了多少？",
+    "expect" : 36,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2114,
+    "answer" : "这个月交通一共花了 36.00 元。",
+    "rows" : [ {
+      "total" : 36.00
+    } ]
+  }, {
+    "question" : "这个月购物花了多少？",
+    "expect" : 599,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1558,
+    "answer" : "这个月购物一共花了599.00元。",
+    "rows" : [ {
+      "total" : 599.00
+    } ]
+  }, {
+    "question" : "这个月房租水电花了多少？",
+    "expect" : 3320,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2193,
+    "answer" : "这个月房租水电一共花了3320.00元。",
+    "rows" : [ {
+      "total" : 3320.00
+    } ]
+  }, {
+    "question" : "上个月吃饭花了多少钱？",
+    "expect" : 344.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1784,
+    "answer" : "上个月吃饭一共花了344.50元。",
+    "rows" : [ {
+      "total" : 344.50
+    } ]
+  }, {
+    "question" : "上上个月吃饭花了多少？",
+    "expect" : 63.9,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2024,
+    "answer" : "上上个月吃饭共花了63.90元。",
+    "rows" : [ {
+      "total" : 63.90
+    } ]
+  }, {
+    "question" : "这个月点外卖花了多少钱？",
+    "expect" : 28,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1787,
+    "answer" : "这个月点外卖一共花了28.00元。",
+    "rows" : [ {
+      "total" : 28.00
+    } ]
+  }, {
+    "question" : "这个月房租多少钱？",
+    "expect" : 3200,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2699,
+    "answer" : "这个月房租一共 3200.00 元。",
+    "rows" : [ {
+      "total" : 3200.00
+    } ]
+  }, {
+    "question" : "上个月买数码产品花了多少？",
+    "expect" : 899,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1728,
+    "answer" : "上个月买数码产品一共花了 899.00 元。",
+    "rows" : [ {
+      "total" : 899.00
+    } ]
+  }, {
+    "question" : "这个月打车花了多少？",
+    "expect" : 32,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2053,
+    "answer" : "这个月打车一共花了32.00元。",
+    "rows" : [ {
+      "total" : 32.00
+    } ]
+  }, {
+    "question" : "上个月打车花了多少钱？",
+    "expect" : 45.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2005,
+    "answer" : "上个月打车一共花了45.50元。",
+    "rows" : [ {
+      "total" : 45.50
+    } ]
+  }, {
+    "question" : "上上个月门诊看病花了多少？",
+    "expect" : 320,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1993,
+    "answer" : "上上个月门诊看病一共花了320.00元。",
+    "rows" : [ {
+      "total" : 320.00
+    } ]
+  }, {
+    "question" : "这个月微信支付花了多少钱？",
+    "expect" : 261.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1882,
+    "answer" : "这个月微信支付一共花了261.50元。",
+    "rows" : [ {
+      "total" : 261.50
+    } ]
+  }, {
+    "question" : "这个月支付宝花了多少钱？",
+    "expect" : 870,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1680,
+    "answer" : "这个月支付宝一共花了870.00元。",
+    "rows" : [ {
+      "total" : 870.00
+    } ]
+  }, {
+    "question" : "上个月支付宝花了多少？",
+    "expect" : 1184.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2235,
+    "answer" : "上个月支付宝一共花了1184.50元。",
+    "rows" : [ {
+      "total" : 1184.50
+    } ]
+  }, {
+    "question" : "上个月微信花了多少钱？",
+    "expect" : 584.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1899,
+    "answer" : "上个月微信一共花了584.50元。",
+    "rows" : [ {
+      "total" : 584.50
+    } ]
+  }, {
+    "question" : "这个月银行卡收到多少钱？",
+    "expect" : 12120,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2030,
+    "answer" : "这个月银行卡共收到12120.00元。",
+    "rows" : [ {
+      "total" : 12120.00
+    } ]
+  }, {
+    "question" : "这个月用现金花了多少？",
+    "expect" : 35,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1880,
+    "answer" : "这个月用现金一共花了35.00元。",
+    "rows" : [ {
+      "total" : 35.00
+    } ]
+  }, {
+    "question" : "这个月比上个月少花多少钱？",
+    "expect" : 602.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2913,
+    "answer" : "这个月比上个月少花602.50元。",
+    "rows" : [ {
+      "first_total" : 4366.50,
+      "second_total" : 4969.00,
+      "difference" : 602.50
+    } ]
+  }, {
+    "question" : "上个月比上上个月多花多少钱？",
+    "expect" : 1379.1,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2618,
+    "answer" : "上个月比上上个月多花了1379.10元。",
+    "rows" : [ {
+      "first_total" : 4969.00,
+      "second_total" : 3589.90,
+      "difference" : 1379.10
+    } ]
+  }, {
+    "question" : "这个月收入比上个月多了多少？",
+    "expect" : 120,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2331,
+    "answer" : "这个月收入12120.00元，上个月12000.00元，多了120.00元。",
+    "rows" : [ {
+      "first_total" : 12120.00,
+      "second_total" : 12000.00,
+      "difference" : 120.00
+    } ]
+  }, {
+    "question" : "这个月结余比上个月多了多少？",
+    "expect" : 722.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2906,
+    "answer" : "这个月结余比上个月多722.50元。",
+    "rows" : [ {
+      "first_total" : 7753.50,
+      "second_total" : 7031.00,
+      "difference" : 722.50
+    } ]
+  }, {
+    "question" : "最近三个月一共花了多少钱？",
+    "expect" : 12925.4,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1708,
+    "answer" : "最近三个月一共花了12925.40元。",
+    "rows" : [ {
+      "total" : 12925.40
+    } ]
+  }, {
+    "question" : "最近三个月收入一共多少？",
+    "expect" : 33620,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1696,
+    "answer" : "最近三个月收入一共33620.00元。",
+    "rows" : [ {
+      "total" : 33620.00
+    } ]
+  }, {
+    "question" : "最近三个月一共记了多少笔？",
+    "expect" : 28,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2200,
+    "answer" : "最近三个月一共记了28笔。",
+    "rows" : [ {
+      "bill_count" : 28
+    } ]
+  }, {
+    "question" : "最近三个月吃饭一共花了多少？",
+    "expect" : 680.9,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2003,
+    "answer" : "最近三个月吃饭一共花了680.90元。",
+    "rows" : [ {
+      "total" : 680.90
+    } ]
+  }, {
+    "question" : "这个月最大的一笔支出是多少？",
+    "expect" : 3200,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2146,
+    "answer" : "查询结果：record_date 2026-12-01，bill_type 0，category_code HOUSING_RENT，pay_channel_code BANK，amount 3200.00 元。",
+    "rows" : [ {
+      "record_date" : "2026-12-01",
+      "bill_type" : 0,
+      "category_code" : "HOUSING_RENT",
+      "pay_channel_code" : "BANK",
+      "amount" : 3200.00
+    } ]
+  }, {
+    "question" : "上个月最大的一笔支出多少钱？",
+    "expect" : 3200,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2118,
+    "answer" : "上个月最大的一笔支出是3200.00元。",
+    "rows" : [ {
+      "total" : 3200.00
+    } ]
+  }, {
+    "question" : "这个月平均每笔支出多少钱？",
+    "expect" : 363.88,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2450,
+    "answer" : "查询结果：total 363.88 元。",
+    "rows" : [ {
+      "total" : 363.88
+    } ]
+  }, {
+    "question" : "上个月平均每笔支出多少？",
+    "expect" : 709.86,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 3323,
+    "answer" : "查询结果：total 709.86 元。",
+    "rows" : [ {
+      "total" : 709.86
+    } ]
+  }, {
+    "question" : "去年这个月一共花了多少钱？",
+    "expect" : 2619,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1998,
+    "answer" : "去年这个月一共花了2619.00元。",
+    "rows" : [ {
+      "total" : 2619.00
+    } ]
+  }, {
+    "question" : "这个月比去年同月多花了多少？",
+    "expect" : 1747.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2622,
+    "answer" : "这个月比去年同月多花了1747.50元。",
+    "rows" : [ {
+      "first_total" : 4366.50,
+      "second_total" : 2619.00,
+      "difference" : 1747.50
+    } ]
+  }, {
+    "question" : "去年这个月收入多少？",
+    "expect" : 9500,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1875,
+    "answer" : "去年这个月收入为 9500.00 元。",
+    "rows" : [ {
+      "total" : 9500.00
+    } ]
+  }, {
+    "question" : "去年这个月记了几笔账？",
+    "expect" : 4,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1942,
+    "answer" : "去年这个月一共记了4笔账。",
+    "rows" : [ {
+      "bill_count" : 4
+    } ]
+  }, {
+    "question" : "这个月用支付宝吃饭花了多少？",
+    "expect" : 180,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1926,
+    "answer" : "这个月用支付宝吃饭一共花了180.00元。",
+    "rows" : [ {
+      "total" : 180.00
+    } ]
+  }, {
+    "question" : "这个月用微信吃饭花了多少？",
+    "expect" : 92.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1957,
+    "answer" : "这个月用微信吃饭一共花了92.50元。",
+    "rows" : [ {
+      "total" : 92.50
+    } ]
+  }, {
+    "question" : "上个月用微信吃饭花了多少？",
+    "expect" : 104.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2063,
+    "answer" : "上个月用微信吃饭一共花了104.50元。",
+    "rows" : [ {
+      "total" : 104.50
+    } ]
+  }, {
+    "question" : "上个月用支付宝购物花了多少钱？",
+    "expect" : 899,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2614,
+    "answer" : "上个月用支付宝购物一共花了899.00元。",
+    "rows" : [ {
+      "total" : 899.00
+    } ]
+  }, {
+    "question" : "这个月吃饭记了几笔？",
+    "expect" : 4,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1987,
+    "answer" : "这个月吃饭一共记了4笔。",
+    "rows" : [ {
+      "bill_count" : 4
+    } ]
+  }, {
+    "question" : "上个月吃饭有几笔？",
+    "expect" : 3,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2834,
+    "answer" : "上个月吃饭有3笔。",
+    "rows" : [ {
+      "bill_count" : 3
+    } ]
+  }, {
+    "question" : "这个月用微信支付记了几笔？",
+    "expect" : 6,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2800,
+    "answer" : "查询结果：bill_count 6 笔。",
+    "rows" : [ {
+      "bill_count" : 6
+    } ]
+  }, {
+    "question" : "这个月除了吃饭还花了多少钱？",
+    "expect" : 4094,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2333,
+    "answer" : "这个月除了吃饭，其他方面一共花了4094.00元。",
+    "rows" : [ {
+      "total" : 4094.00
+    } ]
+  }, {
+    "question" : "这个月除了房租花了多少钱？",
+    "expect" : 1166.5,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2979,
+    "answer" : "这个月除了房租一共花了1166.50元。",
+    "rows" : [ {
+      "total" : 1166.50
+    } ]
+  }, {
+    "question" : "这个月娱乐花了多少钱？",
+    "expect" : 45,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2604,
+    "answer" : "这个月娱乐共花了45.00元。",
+    "rows" : [ {
+      "total" : 45.00
+    } ]
+  }, {
+    "question" : "上个月旅游花了多少？",
+    "expect" : 480,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1986,
+    "answer" : "上个月旅游一共花了480.00元。",
+    "rows" : [ {
+      "total" : 480.00
+    } ]
+  }, {
+    "question" : "上上个月医疗花了多少？",
+    "expect" : 320,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 1741,
+    "answer" : "上上个月医疗一共花了320.00元。",
+    "rows" : [ {
+      "total" : 320.00
+    } ]
+  }, {
+    "question" : "这个月最大的一笔收入是多少？",
+    "expect" : 12000,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2338,
+    "answer" : "这个月最大的一笔收入是12000.00元。",
+    "rows" : [ {
+      "record_date" : "2026-12-10",
+      "bill_type" : 1,
+      "category_code" : "SALARY_BASE",
+      "pay_channel_code" : "BANK",
+      "amount" : 12000.00
+    } ]
+  }, {
+    "question" : "这个月除了吃饭和住房，其他花销是多少？",
+    "expect" : 774,
+    "execOk" : true,
+    "answerOk" : true,
+    "latencyMs" : 2372,
+    "answer" : "这个月除了吃饭和住房，其他花销一共774.00元。",
+    "rows" : [ {
+      "total" : 774.00
+    } ]
+  } ]
+}

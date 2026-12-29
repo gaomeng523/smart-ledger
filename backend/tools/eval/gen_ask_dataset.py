@@ -2,8 +2,9 @@
 """生成智能问答（NL→SQL）评测集，可重复执行。
 
 产物：
-  src/main/resources/ai/ask-eval-seed.jsonl  50 条确定性账单（日期用「相对当前月的偏移」表示）
+  src/main/resources/ai/ask-eval-seed.jsonl  32 条确定性账单（日期用「相对当前月的偏移」表示）
   src/main/resources/ai/ask-eval.jsonl       60 条中文问句 + 期望数值
+  tools/eval/ask-numeric.jsonl              数字问句单独计分，不改变 60 题基准
 
 设计：
   1. 种子账单只记录 monthOffset（0=本月、-1=上月、-2=上上月、-12=去年同月）与 day，
@@ -190,6 +191,19 @@ QUESTIONS = [
 ]
 
 
+def numeric_questions():
+    expenses = _pick(0, bill_type=0)
+    amounts = [Decimal(row[2]) for row in expenses]
+    return [
+        ("这个月超过100元的支出有几笔？", sum(a > 100 for a in amounts)),
+        ("这个月不超过50元的支出有几笔？", sum(a <= 50 for a in amounts)),
+        ("最近3个月一共花了多少钱？", money(offsets=RECENT)),
+        ("这个月1号到10号一共花了多少钱？", sum(Decimal(r[2]) for r in expenses if 1 <= r[1] <= 10)),
+        ("这个月超过120元的支出有几笔？", sum(a > 120 for a in amounts)),
+        ("这个月支出至少120元的有几笔？", sum(a >= 120 for a in amounts)),
+    ]
+
+
 def main():
     assert len(QUESTIONS) == 60, "评测集应为 60 条，当前 %d 条" % len(QUESTIONS)
     assert len(SEED) == 32, "种子账单应为 32 条，当前 %d 条" % len(SEED)
@@ -209,13 +223,15 @@ def main():
             }
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
 
-    ask_path = os.path.join(OUT_DIR, "ask-eval.jsonl")
-    with open(ask_path, "w", encoding="utf-8") as f:
-        for question, expect in QUESTIONS:
-            f.write(json.dumps({"question": question, "expect": num(expect)}, ensure_ascii=False) + "\n")
-
     print("seed:", seed_path, len(SEED))
-    print("questions:", ask_path, len(QUESTIONS))
+    for path, questions in [
+        (os.path.join(OUT_DIR, "ask-eval.jsonl"), QUESTIONS),
+        (os.path.join(os.path.dirname(__file__), "ask-numeric.jsonl"), numeric_questions()),
+    ]:
+        with open(path, "w", encoding="utf-8") as f:
+            for question, expect in questions:
+                f.write(json.dumps({"question": question, "expect": num(expect)}, ensure_ascii=False) + "\n")
+        print("questions:", path, len(questions))
 
 
 if __name__ == "__main__":

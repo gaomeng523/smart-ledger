@@ -34,10 +34,10 @@ import java.util.Map;
 /**
  * 智能问答离线评测器（仅在 smartledger.eval.ask-enabled=true 时启动）。
  *
- * <p>流程：写入固定种子账单 → 逐条提问 → 统计两个指标：
+ * <p>流程：写入固定种子账单 → 逐条提问 → 分开统计请求完成数和两类数值命中：
  * <ul>
- *   <li>执行准确率：SQL 通过安全校验并成功执行，且结果集中出现期望数值；</li>
- *   <li>答案准确率：最终中文回答里出现期望数值（容差 0.01）。</li>
+ *   <li>结果命中：SQL 通过安全校验并成功执行，且结果集中出现期望数值；</li>
+ *   <li>回答命中：最终回答里出现期望数值（包括兜底模板）。</li>
  * </ul>
  * 同时输出平均耗时与 P95 延迟。
  *
@@ -72,15 +72,33 @@ public class AskEvalRunner implements ApplicationRunner {
     @Value("${smartledger.eval.ask-seed-enabled:true}")
     private boolean seedEnabled;
 
+    /** 仅对可公开的合成样本开启，保留每题的返回值供复核。 */
+    @Value("${smartledger.eval.ask-details:false}")
+    private boolean includeDetails;
+
     @Override
     public void run(ApplicationArguments args) throws Exception {
+        Map<String, Object> report = evaluate();
+        String json = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(report);
+        Files.writeString(Path.of(outputPath), json, StandardCharsets.UTF_8);
+        System.out.println(json);
+        System.out.println("ASK_EVAL_REPORT=" + outputPath);
+        System.exit(0);
+    }
+
+    Map<String, Object> evaluate() throws Exception {
         evalGuard.checkAccount(openid);
-        int seeded = seedEnabled ? seedBills() : 0;
         List<AskItem> dataset = loadDataset();
+        if (dataset.isEmpty()) {
+            throw new IllegalArgumentException("问答评测集为空");
+        }
+        int seeded = seedEnabled ? seedBills() : 0;
         log.info("问答评测集加载完成: {} 条，种子账单 {} 条，模型 {}", dataset.size(), seeded, aiProperties.getModel());
 
         List<Long> latencies = new ArrayList<>();
         List<Map<String, Object>> failures = new ArrayList<>();
+        List<Map<String, Object>> details = new ArrayList<>();
+        int completed = 0;
         int execHit = 0;
         int answerHit = 0;
         long totalLatency = 0;
@@ -95,39 +113,45 @@ public class AskEvalRunner implements ApplicationRunner {
 
                 boolean execOk = containsValue(dto.getRows(), item.expect);
                 boolean answerOk = AnswerMatcher.containsValue(dto.getAnswer(), item.expect);
+                completed++;
                 if (execOk) {
                     execHit++;
                 }
                 if (answerOk) {
                     answerHit++;
                 }
-                if (!execOk || !answerOk) {
-                    addFailure(failures, item, dto, execOk, answerOk, null);
-                }
+                recordSample(failures, details, item, dto, execOk, answerOk, latency, null);
             } catch (Exception e) {
                 long latency = System.currentTimeMillis() - start;
                 latencies.add(latency);
                 totalLatency += latency;
-                addFailure(failures, item, null, false, false, e.getMessage());
+                recordSample(failures, details, item, null, false, false, latency, e.getMessage());
+            }
+            if (latencies.size() % 10 == 0) {
+                log.info("问答评测进度 {}/{}，完成 {}，结果命中 {}，回答命中 {}",
+                        latencies.size(), dataset.size(), completed, execHit, answerHit);
             }
         }
 
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("mode", "ask");
+        report.put("pipeline", "v2-intent-sql");
         report.put("model", aiProperties.getModel());
         report.put("seedBills", seeded);
         report.put("datasetSize", dataset.size());
+        report.put("completed", completed);
+        report.put("executionHits", execHit);
+        report.put("answerHits", answerHit);
         report.put("executionAccuracy", ratio(execHit, dataset.size()));
         report.put("answerAccuracy", ratio(answerHit, dataset.size()));
-        report.put("avgLatencyMs", dataset.isEmpty() ? 0 : totalLatency / dataset.size());
+        report.put("avgLatencyMs", totalLatency / dataset.size());
         report.put("p95LatencyMs", percentile95(latencies));
         report.put("failures", failures);
+        if (includeDetails) {
+            report.put("details", details);
+        }
 
-        String json = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(report);
-        Files.writeString(Path.of(outputPath), json, StandardCharsets.UTF_8);
-        System.out.println(json);
-        System.out.println("ASK_EVAL_REPORT=" + outputPath);
-        System.exit(0);
+        return report;
     }
 
     /**
@@ -214,9 +238,11 @@ public class AskEvalRunner implements ApplicationRunner {
         return false;
     }
 
-    private void addFailure(List<Map<String, Object>> failures, AskItem item, AskAnswerDTO dto,
-                            boolean execOk, boolean answerOk, String error) {
-        if (failures.size() >= 20) {
+    private void recordSample(List<Map<String, Object>> failures, List<Map<String, Object>> details,
+                              AskItem item, AskAnswerDTO dto, boolean execOk, boolean answerOk,
+                              long latency, String error) {
+        boolean retainFailure = (!execOk || !answerOk) && failures.size() < 20;
+        if (!includeDetails && !retainFailure) {
             return;
         }
         Map<String, Object> sample = new LinkedHashMap<>();
@@ -224,15 +250,23 @@ public class AskEvalRunner implements ApplicationRunner {
         sample.put("expect", item.expect);
         sample.put("execOk", execOk);
         sample.put("answerOk", answerOk);
+        sample.put("latencyMs", latency);
         if (dto != null) {
-            sample.put("sql", dto.getSql());
+            if (!execOk || !answerOk) {
+                sample.put("sql", dto.getSql());
+            }
             sample.put("answer", dto.getAnswer());
             sample.put("rows", dto.getRows());
         }
         if (error != null) {
             sample.put("error", error);
         }
-        failures.add(sample);
+        if (retainFailure) {
+            failures.add(sample);
+        }
+        if (includeDetails) {
+            details.add(sample);
+        }
     }
 
     private double ratio(int hit, int total) {

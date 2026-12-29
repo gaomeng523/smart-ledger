@@ -25,11 +25,13 @@ test('单笔、多笔、日期、数量和备注仍然走记账', () => {
   }
 });
 
-test('后端问答评测集中的问题全部进入问答', () => {
-  const file = path.join(__dirname, '../backend/src/main/resources/ai/ask-eval.jsonl');
-  const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
-  for (const line of lines) {
-    const { question } = JSON.parse(line);
-    assert.equal(isAskText(question), true, question);
-  }
-});
+for (const dataset of ['src/main/resources/ai/ask-eval.jsonl', 'tools/eval/ask-numeric.jsonl']) {
+  test(`评测集 ${dataset} 中的问题全部进入问答`, () => {
+    const file = path.join(__dirname, '../backend', dataset);
+    const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
+    for (const line of lines) {
+      const { question } = JSON.parse(line);
+      assert.equal(isAskText(question), true, question);
+    }
+  });
+}
