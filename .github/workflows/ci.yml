@@ -40,6 +40,9 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Test question routing
+        run: node --test tests/ask-text.test.js
+
       - name: Check all JS syntax
         run: |
           find miniprogram -name "*.js" -print0 \

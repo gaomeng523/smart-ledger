@@ -14,6 +14,7 @@ const format = require('../../utils/format');
 const palette = require('../../utils/palette');
 const auth = require('../../utils/auth');
 const avatar = require('../../utils/avatar');
+const { isAskText } = require('../../utils/ask-text');
 const { CODE, BILL_TYPE, SOURCE } = require('../../config/const');
 
 /** 快捷提问短语：始终保留，作为智能问答入口 */
@@ -21,24 +22,6 @@ const ASK_CHIP = '这个月花了多少';
 
 /** 无模板时的默认快捷短语 */
 const QUICK_DEFAULT = ['早餐 12', '打车 32', ASK_CHIP];
-
-/** 问句特征词：命中且不含数字时走智能问答，而不是记账解析 */
-const ASK_WORDS = ['多少', '几笔', '几号', '几次', '比上个月', '比上月', '还剩'];
-
-/**
- * 判断输入是不是「问账本」而不是「记一笔」。
- * 带阿拉伯数字的一律按记账处理（「午饭 30」），避免把金额当问题。
- */
-function isAskText(text) {
-  const value = String(text || '').trim();
-  if (!value || /\d/.test(value)) {
-    return false;
-  }
-  if (/[?？]$/.test(value)) {
-    return true;
-  }
-  return ASK_WORDS.some((word) => value.indexOf(word) >= 0);
-}
 
 /** 快捷短语 → 带分类色圆点的展示结构 */
 function toChips(list) {
@@ -380,7 +363,7 @@ Page({
     if (auth.requireLogin()) {
       return;
     }
-    // 问账本（不含金额的问句）→ 智能问答，不生成记账草稿
+    // 先判断整句是否在查账，避免把月份、金额门槛等数字拆成记账草稿
     if (isAskText(text)) {
       this.askQuestion(text);
       return;
