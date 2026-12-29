@@ -28,7 +28,8 @@
       </view>
       <view class="total__foot">
         <text class="total__used num">已用 {{totalPercentText}}</text>
-        <text class="total__remain num">剩余 ¥{{totalRemainText}}</text>
+        <text wx:if="{{hasTotalBudget}}" class="total__remain num">{{totalOver ? '超出' : '剩余'}} ¥{{totalRemainText}}</text>
+        <text wx:else class="total__remain">未设置总预算</text>
       </view>
     </view>
 
@@ -111,7 +112,7 @@
         <slider
           min="50"
           max="100"
-          step="5"
+          step="1"
           value="{{form.warnPercent}}"
           activeColor="{{sliderActiveColor}}"
           block-size="20"

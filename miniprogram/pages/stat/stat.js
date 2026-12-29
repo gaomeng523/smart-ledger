@@ -2,24 +2,20 @@
  * 统计 · 月度报告（设计稿 03 屏）
  * KPI + 每日支出柱图 + 分类构成环图（可下钻）+ 消费洞察。
  */
-const statApi = require('../../../api/stat');
-const billApi = require('../../../api/bill');
-const request = require('../../../utils/request');
-const format = require('../../../utils/format');
-const palette = require('../../../utils/palette');
-const { splitPercent } = require('../../../utils/percent');
-const auth = require('../../../utils/auth');
-const { BILL_TYPE } = require('../../../config/const');
-const { isParentCode } = require('../../../utils/category-icon');
+const statApi = require('../../api/stat');
+const request = require('../../utils/request');
+const format = require('../../utils/format');
+const palette = require('../../utils/palette');
+const { splitPercent } = require('../../utils/percent');
+const auth = require('../../utils/auth');
+const { BILL_TYPE } = require('../../config/const');
+const { isParentCode } = require('../../utils/category-icon');
 
 /** 分类色板统一取自全局色板；未知分类用石墨色兜底 */
 const COLOR_OTHER = '#9AA0A9';
 
 /** 柱图最大高度（rpx） */
 const BAR_MAX_H = 216;
-
-/** 月账单拉取上限页数 */
-const MAX_PAGES = 5;
 
 /** 金额拆成整数 / 小数两段，便于分字号展示 */
 function moneyParts(value) {
@@ -66,9 +62,6 @@ Page({
     loading: true,
     error: false
   },
-
-  /** 当月账单（用于每日柱子） */
-  records: [],
 
   /** 与上月同期的对比结果 */
   mom: null,
@@ -126,18 +119,20 @@ Page({
 
   loadAll(callback) {
     this.setData({ loading: true, error: false, drillCode: '', drillName: '' });
+    // 1. 上月同期截止日不能超过上月月末，由数据库汇总支出及其笔数。
+    const month = this.data.month;
+    const previous = this.prevMonth();
+    const parts = previous.split('-');
+    const lastDay = new Date(Number(parts[0]), Number(parts[1]), 0).getDate();
+    const dateEnd = previous + '-' + format.pad2(Math.min(this.periodDay(), lastDay));
     Promise.all([
-      statApi.month(this.data.month, { silent: true }),
-      statApi.category(this.data.month, this.data.seg, { silent: true }),
-      this.fetchMonthBills(this.data.month),
-      this.fetchMonthBills(this.prevMonth())
+      statApi.daily({ month }, { silent: true }),
+      statApi.category(month, this.data.seg, { silent: true }),
+      statApi.daily({ month: previous, dateEnd }, { silent: true })
     ])
-      .then((res) => {
-        const stat = res[0] || {};
-        const cat = res[1] || {};
-        this.records = res[2] || [];
-        // 环比统一按「上月同期」口径：上月只统计到和本月相同的那一天
-        this.mom = this.computeMom(this.records, res[3] || []);
+      .then(([stat, cat, prev]) => {
+        if (month !== this.data.month) return;
+        this.mom = this.computeMom(stat, prev);
 
         const expense = moneyParts(stat.expense);
         const income = moneyParts(stat.income);
@@ -164,11 +159,13 @@ Page({
         this.buildBars(stat);
         this.buildLegend(cat);
         this.buildInsights(stat, cat);
-        if (callback) callback();
       })
       .catch(() => {
+        if (month !== this.data.month) return;
         this.setData({ loading: false, error: true });
         request.toast('统计加载失败，请下拉重试');
+      })
+      .finally(() => {
         if (callback) callback();
       });
   },
@@ -184,29 +181,6 @@ Page({
     return Number(parts[1]) + '月' + day + '日';
   },
 
-  fetchMonthBills(month) {
-    const target = month || this.data.month;
-    return billApi.list({ page: 1, size: 200, month: target }, { silent: true })
-      .then((res) => {
-        let records = (res && res.records) || [];
-        const pages = Math.min((res && res.pages) || 1, MAX_PAGES);
-        if (pages <= 1) {
-          return records;
-        }
-        const tasks = [];
-        for (let page = 2; page <= pages; page += 1) {
-          tasks.push(billApi.list({ page, size: 200, month: target }, { silent: true }));
-        }
-        return Promise.all(tasks).then((list) => {
-          list.forEach((p) => {
-            records = records.concat((p && p.records) || []);
-          });
-          return records;
-        });
-      })
-      .catch(() => []);
-  },
-
   dailyAvg(stat) {
     const used = this.periodDay();
     return used > 0 ? (Number(stat.expense) || 0) / used : 0;
@@ -219,37 +193,16 @@ Page({
     return this.isCurrentMonth() ? new Date().getDate() : days;
   },
 
-  /** 汇总支出金额与笔数；maxDay > 0 时只统计到该日（上月同期） */
-  sumExpense(records, maxDay) {
-    const result = { amount: 0, count: 0 };
-    (records || []).forEach((r) => {
-      if (Number(r.billType) === BILL_TYPE.INCOME) {
-        return;
-      }
-      const day = Number((r.recordDate || '').slice(8, 10));
-      if (!day || (maxDay > 0 && day > maxDay)) {
-        return;
-      }
-      result.amount += Number(r.amount) || 0;
-      result.count += 1;
-    });
-    return result;
-  },
-
-  computeMom(records, prevRecords) {
-    const cur = this.sumExpense(records, 0);
-    const prev = this.sumExpense(prevRecords, this.periodDay());
-    const diff = cur.amount - prev.amount;
-    const pct = prev.amount > 0 ? Math.round((Math.abs(diff) / prev.amount) * 100) : 0;
+  computeMom(stat, prev) {
+    const prevAmount = Number(prev.expense) || 0;
+    const diff = (Math.round(Number(stat.expense) * 100) - Math.round(prevAmount * 100)) / 100;
+    const pct = prevAmount > 0 ? Math.round((Math.abs(diff) / prevAmount) * 100) : 0;
     return {
-      amount: cur.amount,
-      count: cur.count,
-      prevAmount: prev.amount,
-      prevCount: prev.count,
+      prevAmount,
       diff,
       pct,
-      // 本月与上月同期都有 5 笔以上、且差额超过 ¥200 时才做环比提示
-      enough: cur.count >= 5 && prev.count >= 5 && Math.abs(diff) >= 200 && pct > 0
+      // 2. 样本门槛只计算支出笔数，收入不参与。
+      enough: stat.expenseCount >= 5 && prev.expenseCount >= 5 && Math.abs(diff) >= 200 && pct > 0
     };
   },
 
@@ -259,15 +212,8 @@ Page({
     const parts = this.data.month.split('-');
     const days = new Date(Number(parts[0]), Number(parts[1]), 0).getDate();
     const map = {};
-    this.records.forEach((r) => {
-      if (Number(r.billType) === BILL_TYPE.INCOME) {
-        return;
-      }
-      const day = Number((r.recordDate || '').slice(8, 10));
-      if (!day) {
-        return;
-      }
-      map[day] = (map[day] || 0) + (Number(r.amount) || 0);
+    stat.days.forEach((day) => {
+      map[Number(day.date.slice(8, 10))] = Number(day.expense) || 0;
     });
 
     const peak = Math.max.apply(null, [0].concat(Object.keys(map).map((k) => map[k])));

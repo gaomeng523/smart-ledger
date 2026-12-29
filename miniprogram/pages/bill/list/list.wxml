@@ -43,15 +43,11 @@
         </view>
       </view>
 
-      <view wx:if="{{searchLoading}}" class="search__empty">
-        <text>正在搜索…</text>
-      </view>
-
-      <block wx:elif="{{searchGroups.length}}">
+      <block wx:if="{{searchGroups.length}}">
         <view wx:for="{{searchGroups}}" wx:key="date" class="card sgroup">
           <view class="sgroup__head">
             <text class="sgroup__date">{{item.label}}</text>
-            <text class="sgroup__count">{{item.items.length}} 笔</text>
+            <text class="sgroup__count">{{searchMore && index === searchGroups.length - 1 ? '已加载 ' : ''}}{{item.items.length}} 笔</text>
           </view>
           <view
             wx:for="{{item.items}}"
@@ -75,17 +71,23 @@
         </view>
       </block>
 
-      <view wx:elif="{{!searchIdle}}" class="search__empty">
+      <view wx:if="{{searchLoading}}" class="tx-empty">正在加载…</view>
+      <view wx:elif="{{searchError || searchMore}}" class="tx-empty" bindtap="onLoadMore">
+        {{searchError ? '加载失败，点击重试' : '加载更多'}}
+      </view>
+      <view wx:elif="{{!searchGroups.length && !searchIdle}}" class="search__empty">
         <ui-icon name="search" size="56" color="#3A3D44" />
         <text>没有找到符合条件的账单</text>
       </view>
 
-      <view wx:else class="search__empty">
+      <view wx:elif="{{!searchGroups.length}}" class="search__empty">
         <text>本月还没有账单</text>
       </view>
     </block>
 
     <!-- ===== 月历 ===== -->
+    <view wx:elif="{{error}}" class="tx-empty" bindtap="onRetry">加载失败，点击重试</view>
+    <view wx:elif="{{loading}}" class="tx-empty">正在加载…</view>
     <block wx:else>
       <!-- 切换控制的是格子数据，因此放在日历上方 -->
       <view class="seg cal__seg">
@@ -144,7 +146,11 @@
           <text class="tx__amt num {{item.income ? 'is-in' : ''}}">{{item.amountText}}</text>
         </view>
 
-        <view wx:if="{{!dayBills.length}}" class="tx-empty">这天还没有账单</view>
+        <view wx:if="{{dayLoading}}" class="tx-empty">正在加载…</view>
+        <view wx:elif="{{dayError || dayMore}}" class="tx-empty" bindtap="onLoadMore">
+          {{dayError ? '加载失败，点击重试' : '加载更多'}}
+        </view>
+        <view wx:elif="{{!dayBills.length}}" class="tx-empty">这天还没有账单</view>
       </view>
 
       <view wx:if="{{insightPrefix}}" class="insight">

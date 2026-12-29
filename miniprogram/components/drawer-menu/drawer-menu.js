@@ -18,7 +18,7 @@ const GROUPS = [
       { key: 'asset', icon: 'wallet', label: '我的账户', url: '/pages/asset/asset' },
       { key: 'category', icon: 'tag', label: '分类管理', url: '/pages/category/category' },
       { key: 'search', icon: 'search', label: '搜索账单', url: '/pages/bill/list/list', tab: true, action: 'search' },
-      { key: 'import', icon: 'in', label: '导入账单', url: '/pages/import/import/import' },
+      { key: 'import', icon: 'in', label: '导入账单', url: '/pages/import/import' },
       { key: 'export', icon: 'out', label: '导出账单', action: 'export' }
     ]
   },
@@ -26,10 +26,10 @@ const GROUPS = [
     key: 'plan',
     title: '计划与工具',
     items: [
-      { key: 'subscription', icon: 'repeat', label: '订阅管理', url: '/pages/subscription/subscription/subscription' },
-      { key: 'savings', icon: 'target', label: '心愿储蓄', url: '/pages/savings/savings/savings' },
-      { key: 'template', icon: 'receipt', label: '模板管理', url: '/pages/template/list/list' },
-      { key: 'alias', icon: 'book', label: '别名词典', url: '/pages/alias/alias/alias' }
+      { key: 'subscription', icon: 'repeat', label: '订阅管理', url: '/pages/subscription/subscription' },
+      { key: 'savings', icon: 'target', label: '心愿储蓄', url: '/pages/savings/savings' },
+      { key: 'template', icon: 'receipt', label: '模板管理', url: '/pages/template/template' },
+      { key: 'alias', icon: 'book', label: '别名词典', url: '/pages/alias/alias' }
     ]
   },
   {
@@ -129,7 +129,7 @@ Component({
 
     onReportTap() {
       this.triggerEvent('navigate');
-      wx.switchTab({ url: '/pages/stat/stat/stat' });
+      wx.switchTab({ url: '/pages/stat/stat' });
     },
 
     onMenuTap(e) {

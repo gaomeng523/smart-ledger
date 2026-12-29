@@ -3,13 +3,13 @@
  * 数据来源：GET /api/subscription（我的订阅）+ GET /api/subscription/suggest（候选识别）
  * 业务：确认候选 / 手动添加、编辑、暂停恢复、删除。
  */
-const subscriptionApi = require('../../../api/subscription');
-const store = require('../../../store/index');
-const request = require('../../../utils/request');
-const format = require('../../../utils/format');
-const palette = require('../../../utils/palette');
-const categoryIcon = require('../../../utils/category-icon');
-const { CODE } = require('../../../config/const');
+const subscriptionApi = require('../../api/subscription');
+const store = require('../../store/index');
+const request = require('../../utils/request');
+const format = require('../../utils/format');
+const palette = require('../../utils/palette');
+const categoryIcon = require('../../utils/category-icon');
+const { CODE } = require('../../config/const');
 
 /** 忽略候选的本地存储 Key */
 const SKIP_KEY = 'sub_skipped';
@@ -400,10 +400,6 @@ Page({
     const nextStatus = Number(s.status) === 1 ? 0 : 1;
     subscriptionApi.update({
       id: s.id,
-      title: s.title,
-      avgAmount: s.avgAmount,
-      cycleDays: s.cycleDays,
-      nextDate: s.nextDate,
       status: nextStatus
     })
       .then(() => {

@@ -232,7 +232,6 @@ Page({
     this.setData({ guest: false });
     this.loadDict();
     this.loadStat();
-    this.loadGreeting();
     this.loadTemplates();
     this.loadRenewReminders();
     this.setData({ avatarPath: avatar.read() });
@@ -278,29 +277,22 @@ Page({
 
   loadStat() {
     const month = format.currentMonthStr();
-    statApi.month(month, { silent: true })
+    statApi.daily({ month }, { silent: true })
       .then((stat) => {
+        // 月度概览与今日问候共用一次聚合，今日金额沿用收支合计。
+        const today = format.todayStr();
+        const day = stat.days.find((item) => item.date === today);
+        const total = day ? Number(day.income) + Number(day.expense) : 0;
+        const head = this.greetingPrefix();
+        const greeting = day && day.billCount
+          ? head + '今天记了 ' + day.billCount + ' 笔，共 ¥' + format.formatMoney(total) + '。想记点什么？'
+          : head + '今天还没有记账，说一句就开始。';
         store.setMonthStat(stat);
         this.setData({
-          monthBalanceText: format.formatMoney(stat && stat.balance),
-          monthBillCount: (stat && stat.billCount) || 0
+          greeting,
+          monthBalanceText: format.formatMoney(stat.balance),
+          monthBillCount: stat.billCount
         });
-      })
-      .catch(() => {});
-  },
-
-  /** 问候语：今天记了几笔、共多少 */
-  loadGreeting() {
-    const today = format.todayStr();
-    billApi.list({ page: 1, size: 50, month: format.currentMonthStr() }, { silent: true })
-      .then((page) => {
-        const todayBills = ((page && page.records) || []).filter((b) => b.recordDate === today);
-        const total = todayBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
-        const head = this.greetingPrefix();
-        const greeting = todayBills.length
-          ? head + '今天记了 ' + todayBills.length + ' 笔，共 ¥' + format.formatMoney(total) + '。想记点什么？'
-          : head + '今天还没有记账，说一句就开始。';
-        this.setData({ greeting });
       })
       .catch(() => {});
   },
@@ -835,7 +827,6 @@ Page({
     if (!failed.length) {
       this.clearDraftState();
       this.loadStat();
-      this.loadGreeting();
       this.loadTemplates();
       return;
     }
@@ -848,7 +839,6 @@ Page({
     });
     if (done.length || skipped.length) {
       this.loadStat();
-      this.loadGreeting();
     }
   },
 
@@ -1034,7 +1024,6 @@ Page({
     this.clearDraftState();
 
     this.loadStat();
-    this.loadGreeting();
     this.loadTemplates();
   },
 
@@ -1218,7 +1207,7 @@ Page({
   },
 
   goRenew() {
-    wx.navigateTo({ url: '/pages/subscription/subscription/subscription' });
+    wx.navigateTo({ url: '/pages/subscription/subscription' });
   },
 
   noop() {}

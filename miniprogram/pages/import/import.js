@@ -3,9 +3,9 @@
  * 流程：选 CSV（chooseMessageFile）→ 试算 dryRun=true 预览 → 确认导入 dryRun=false → 可撤销
  * 导入账单 source=4，由后端处理，前端不传。
  */
-const importApi = require('../../../api/import');
-const request = require('../../../utils/request');
-const { CODE } = require('../../../config/const');
+const importApi = require('../../api/import');
+const request = require('../../utils/request');
+const { CODE } = require('../../config/const');
 
 /** 文件大小上限 5MB（§4.8-1） */
 const MAX_SIZE = 5 * 1024 * 1024;

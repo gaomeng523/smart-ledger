@@ -14,8 +14,7 @@ const { BILL_TYPE } = require('../../../config/const');
 
 const WEEK_HEAD = ['一', '二', '三', '四', '五', '六', '日'];
 
-/** 月账单一次性拉取的最大页数（每页 200） */
-const MAX_PAGES = 5;
+const PAGE_SIZE = 50;
 
 Page({
   data: {
@@ -38,6 +37,9 @@ Page({
     selectedWeek: '',
     selectedTitle: '',
     dayBills: [],
+    dayLoading: false,
+    dayMore: false,
+    dayError: false,
     dayCount: 0,
     daySummary: '',
 
@@ -56,6 +58,8 @@ Page({
     searchMode: false,
     keyword: '',
     searchLoading: false,
+    searchMore: false,
+    searchError: false,
     searchGroups: [],
     searchTotal: 0,
     /** 搜索态但关键词与筛选条件都为空：展示本月全部账单 */
@@ -68,8 +72,6 @@ Page({
     tagSuggestions: []
   },
 
-  /** 当月全部账单 */
-  records: [],
   /** 按日聚合 { 'yyyy-MM-dd': {expense, income, count} } */
   dayMap: {},
 
@@ -87,6 +89,7 @@ Page({
     }
     // 游客态展示空日历，点「记一笔」等写入动作时再引导登录
     if (!auth.guard()) {
+      this.setData({ loading: false });
       return;
     }
     this.loadMonth();
@@ -122,9 +125,13 @@ Page({
         searchTotal: 0,
         searchIdle: false
       });
-      this.records = [];
+      this.dayPager = null;
+      this.searchPager = null;
       this.dayMap = {};
-      this.setData({ cells: [], dayBills: [], loading: true });
+      this.setData({
+        cells: [], dayBills: [], dayCount: 0, daySummary: '', selectedTitle: '',
+        dayMore: false, dayLoading: false, dayError: false, loading: true, insightPrefix: ''
+      });
     }
   },
 
@@ -149,77 +156,38 @@ Page({
 
   loadMonth(callback) {
     this.setData({ loading: true, error: false });
-    this.fetchMonthBills()
-      .then((records) => {
-        this.records = records;
-        this.buildDayMap(records);
-        const selected = this.pickSelectedDate();
+    const month = this.data.month;
+    const loadId = (this.loadId || 0) + 1;
+    this.loadId = loadId;
+    if (this.data.searchMode) this.doSearch();
+    statApi.daily({ month }, { silent: true })
+      .then((stat) => {
+        if (loadId !== this.loadId) return;
+        // 1. 月汇总和日历格子使用同一份数据库聚合结果。
+        const map = {};
+        stat.days.forEach((day) => {
+          map[day.date] = {
+            expense: Number(day.expense), income: Number(day.income), count: day.billCount
+          };
+        });
+        this.dayMap = map;
         this.setData({
           loading: false,
-          monthCount: records.length,
-          monthOutText: format.formatMoney(this.sumMonth(records, 'expense')),
-          monthInText: format.formatMoney(this.sumMonth(records, 'income'))
+          monthCount: stat.billCount,
+          monthOutText: format.formatMoney(stat.expense),
+          monthInText: format.formatMoney(stat.income)
         });
-        this.applySelection(selected);
-        this.loadInsight();
-        // 搜索态且无任何搜索条件时，跟随月度数据刷新全部账单
-        if (this.data.searchMode && this.isSearchIdle()) {
-          this.showMonthBills();
-        }
-        if (callback) callback();
+        this.applySelection(this.data.selectedDate || this.pickSelectedDate());
+        this.loadInsight(loadId);
       })
       .catch(() => {
+        if (loadId !== this.loadId) return;
         this.setData({ loading: false, error: true });
         request.toast('加载失败，请下拉重试');
+      })
+      .finally(() => {
         if (callback) callback();
       });
-  },
-
-  fetchMonthBills() {
-    const first = billApi.list({ page: 1, size: 200, month: this.data.month }, { silent: true });
-    return first.then((res) => {
-      let records = (res && res.records) || [];
-      const pages = Math.min((res && res.pages) || 1, MAX_PAGES);
-      if (pages <= 1) {
-        return records;
-      }
-      const rest = [];
-      for (let page = 2; page <= pages; page += 1) {
-        rest.push(billApi.list({ page, size: 200, month: this.data.month }, { silent: true }));
-      }
-      return Promise.all(rest).then((list) => {
-        list.forEach((page) => {
-          records = records.concat((page && page.records) || []);
-        });
-        return records;
-      });
-    });
-  },
-
-  sumMonth(records, key) {
-    return records.reduce((sum, r) => {
-      if (key === 'income' && Number(r.billType) !== BILL_TYPE.INCOME) return sum;
-      if (key === 'expense' && Number(r.billType) === BILL_TYPE.INCOME) return sum;
-      return sum + (Number(r.amount) || 0);
-    }, 0);
-  },
-
-  buildDayMap(records) {
-    const map = {};
-    records.forEach((r) => {
-      const date = r.recordDate || '';
-      if (!map[date]) {
-        map[date] = { expense: 0, income: 0, count: 0 };
-      }
-      const amount = Number(r.amount) || 0;
-      if (Number(r.billType) === BILL_TYPE.INCOME) {
-        map[date].income += amount;
-      } else {
-        map[date].expense += amount;
-      }
-      map[date].count += 1;
-    });
-    this.dayMap = map;
   },
 
   pickSelectedDate() {
@@ -272,7 +240,7 @@ Page({
     if (seg === 'in') {
       value = stat.income;
     } else if (seg === 'net') {
-      value = stat.expense - stat.income;
+      value = stat.income - stat.expense;
     } else {
       value = stat.expense;
     }
@@ -304,13 +272,9 @@ Page({
   },
 
   applySelection(date) {
-    const bills = this.records.filter((r) => r.recordDate === date);
-    const out = bills.reduce((sum, r) => {
-      return Number(r.billType) === BILL_TYPE.INCOME ? sum : sum + (Number(r.amount) || 0);
-    }, 0);
-    const inc = bills.reduce((sum, r) => {
-      return Number(r.billType) === BILL_TYPE.INCOME ? sum + (Number(r.amount) || 0) : sum;
-    }, 0);
+    const stat = this.dayMap[date] || { expense: 0, income: 0, count: 0 };
+    const out = stat.expense;
+    const inc = stat.income;
     const isToday = date === format.todayStr();
     const dayText = date ? Number(date.split('-')[1]) + '月' + Number(date.split('-')[2]) + '日' : '';
     const week = format.weekdayText(date);
@@ -326,11 +290,64 @@ Page({
       selectedLabel: dayText,
       selectedWeek: isToday ? '今天 · ' + week : week,
       selectedTitle: dayText + (isToday ? ' 今天' : '') + (week ? ' · ' + week : ''),
-      dayCount: bills.length,
+      dayCount: stat.count,
       daySummary,
-      dayBills: bills.map((r, index) => this.toRow(r, index))
+      dayBills: [],
+      dayLoading: false,
+      dayMore: false,
+      dayError: false
     });
     this.buildCells(date);
+    // 2. 只取选中日的明细，翻页不重算日金额或笔数。
+    this.dayPager = null;
+    if (stat.count) this.startPages('day', { dateStart: date, dateEnd: date });
+  },
+
+  startPages(kind, query) {
+    this[kind + 'Pager'] = { query, page: 0, pages: 1, loading: false };
+    this.loadPage(kind);
+  },
+
+  loadPage(kind) {
+    const pager = this[kind + 'Pager'];
+    if (!pager || pager.loading || pager.page >= pager.pages) return;
+    pager.loading = true;
+    const page = pager.page + 1;
+    const query = Object.assign({}, pager.query, { page, size: PAGE_SIZE });
+    this.setData({ [kind + 'Loading']: true, [kind + 'Error']: false });
+    billApi.list(query, { silent: true })
+      .then((res) => {
+        // 3. 切换月份、日期或搜索条件后丢弃旧请求，失败时仍可重试原页。
+        if (pager !== this[kind + 'Pager']) return;
+        const patch = { [kind + 'Loading']: false, [kind + 'More']: page < res.pages };
+        if (kind === 'search') {
+          patch.searchTotal = res.total;
+          this.appendGroups(patch, res.records);
+        } else {
+          const offset = this.data.dayBills.length;
+          res.records.forEach((record, i) => {
+            patch['dayBills[' + (offset + i) + ']'] = this.toRow(record, offset + i);
+          });
+        }
+        this.setData(patch);
+        pager.page = page;
+        pager.pages = res.pages;
+        pager.loading = false;
+      })
+      .catch(() => {
+        if (pager !== this[kind + 'Pager']) return;
+        pager.loading = false;
+        this.setData({ [kind + 'Loading']: false, [kind + 'Error']: true });
+        request.toast('明细加载失败，请重试');
+      });
+  },
+
+  onLoadMore() {
+    this.loadPage(this.data.searchMode ? 'search' : 'day');
+  },
+
+  onReachBottom() {
+    if (this.data.searchMode ? this.data.searchMore : this.data.dayMore) this.onLoadMore();
   },
 
   toRow(record, index) {
@@ -351,13 +368,12 @@ Page({
 
   /* ---------- 消费洞察 ---------- */
 
-  loadInsight() {
-    if (!this.records.length) {
-      this.setData({ insightPrefix: '', insightHighlight: '', insightSuffix: '' });
-      return;
-    }
+  loadInsight(loadId) {
+    this.setData({ insightPrefix: '', insightHighlight: '', insightSuffix: '' });
+    if (!this.data.monthCount) return;
     statApi.category(this.data.month, BILL_TYPE.EXPENSE, { silent: true })
       .then((res) => {
+        if (loadId !== this.loadId) return;
         const items = (res && res.items) || [];
         if (!items.length) {
           return;
@@ -368,6 +384,7 @@ Page({
         const prevMonth = this.prevMonth();
         statApi.category(prevMonth, BILL_TYPE.EXPENSE, { silent: true })
           .then((prevRes) => {
+            if (loadId !== this.loadId) return;
             const prev = ((prevRes && prevRes.items) || [])
               .find((it) => it.categoryCode === top.categoryCode);
             if (prev && Number(prev.amount) > 0) {
@@ -384,10 +401,11 @@ Page({
             this.setData({
               insightPrefix: '本月' + top.categoryName + '支出 ¥' + format.formatMoney(top.amount),
               insightHighlight: '占 ' + ratioText,
-              insightSuffix: '，是最大的一笔开销。'
+              insightSuffix: '，是支出最多的分类。'
             });
           })
           .catch(() => {
+            if (loadId !== this.loadId) return;
             this.setData({
               insightPrefix: '本月' + top.categoryName + '支出 ¥' + format.formatMoney(top.amount),
               insightHighlight: '占 ' + ratioText,
@@ -395,9 +413,7 @@ Page({
             });
           });
       })
-      .catch(() => {
-        this.setData({ insightPrefix: '', insightHighlight: '', insightSuffix: '' });
-      });
+      .catch(() => {});
   },
 
   prevMonth() {
@@ -426,11 +442,11 @@ Page({
       searchTotal: 0,
       searchIdle: true
     });
-    // 关键词与筛选都为空：直接展示本月全部账单
-    this.showMonthBills();
+    this.doSearch();
   },
 
   onSearchClose() {
+    this.searchPager = null;
     this.setData({
       searchMode: false,
       keyword: '',
@@ -445,7 +461,7 @@ Page({
     this.setData({ keyword });
     // 清空关键词且无其它筛选时，回到本月全部账单
     if (this.isSearchIdle()) {
-      this.showMonthBills();
+      this.doSearch();
     }
   },
 
@@ -454,42 +470,16 @@ Page({
   },
 
   doSearch() {
-    // 空条件不算“无结果”，展示本月全部账单
-    if (this.isSearchIdle()) {
-      this.showMonthBills();
-      return;
-    }
-    this.setData({ searchLoading: true, searchIdle: false });
-    billApi.list(this.buildQuery(1, 50), { silent: true })
-      .then((res) => {
-        const records = (res && res.records) || [];
-        this.setData({
-          searchLoading: false,
-          searchTotal: (res && res.total) || 0,
-          searchGroups: this.groupByDate(records)
-        });
-      })
-      .catch(() => {
-        this.setData({ searchLoading: false });
-        request.toast('搜索失败，请稍后再试');
-      });
+    this.setData({
+      searchIdle: this.isSearchIdle(), searchGroups: [], searchTotal: 0, searchMore: false
+    });
+    this.startPages('search', this.buildQuery(1, PAGE_SIZE));
   },
 
   /** 关键词与所有筛选条件是否都为空 */
   isSearchIdle() {
     const keyword = (this.data.keyword || '').trim();
     return !keyword && !this.hasFilter();
-  },
-
-  /** 无搜索条件时，用已加载的月度数据铺满搜索列表 */
-  showMonthBills() {
-    const records = this.records || [];
-    this.setData({
-      searchIdle: true,
-      searchLoading: false,
-      searchGroups: this.groupByDate(records),
-      searchTotal: records.length
-    });
   },
 
   hasFilter() {
@@ -519,18 +509,27 @@ Page({
     return query;
   },
 
-  groupByDate(records) {
-    const map = {};
-    const order = [];
-    records.forEach((r) => {
-      const date = r.recordDate || '';
-      if (!map[date]) {
-        map[date] = { date, label: this.dateLabel(date), items: [] };
-        order.push(date);
+  /** 跨页同一天追加到末组，只传输新增的明细。 */
+  appendGroups(patch, records) {
+    const groups = this.data.searchGroups;
+    let index = groups.length - 1;
+    const last = groups[index];
+    let group;
+    let offset = last ? last.items.length : 0;
+    records.forEach((record) => {
+      const date = record.recordDate;
+      if (last && last.date === date) {
+        patch['searchGroups[' + index + '].items[' + offset + ']'] = this.toRow(record, offset);
+        offset += 1;
+        return;
       }
-      map[date].items.push(this.toRow(r, map[date].items.length));
+      if (!group || group.date !== date) {
+        group = { date, label: this.dateLabel(date), items: [] };
+        index += 1;
+        patch['searchGroups[' + index + ']'] = group;
+      }
+      group.items.push(this.toRow(record, group.items.length));
     });
-    return order.map((date) => map[date]);
   },
 
   onFilterOpen() {

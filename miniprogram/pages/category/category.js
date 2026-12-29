@@ -165,7 +165,7 @@ Page({
   },
 
   goRules() {
-    wx.navigateTo({ url: '/pages/alias/alias/alias' });
+    wx.navigateTo({ url: '/pages/alias/alias' });
   },
 
   goAI() {

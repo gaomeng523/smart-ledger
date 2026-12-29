@@ -1,9 +1,9 @@
 /**
  * 我的（tab）· 复用「我的」抽屉内容
  */
-const auth = require('../../../utils/auth');
-const storage = require('../../../utils/storage');
-const request = require('../../../utils/request');
+const auth = require('../../utils/auth');
+const storage = require('../../utils/storage');
+const request = require('../../utils/request');
 
 Page({
   data: {},

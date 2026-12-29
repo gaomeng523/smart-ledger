@@ -8,8 +8,8 @@ Component({
     list: [
       { pagePath: '/pages/index/index', text: '记账', icon: 'book' },
       { pagePath: '/pages/bill/list/list', text: '日历', icon: 'calendar' },
-      { pagePath: '/pages/stat/stat/stat', text: '统计', icon: 'chart' },
-      { pagePath: '/pages/mine/mine/mine', text: '我的', icon: 'user' }
+      { pagePath: '/pages/stat/stat', text: '统计', icon: 'chart' },
+      { pagePath: '/pages/mine/mine', text: '我的', icon: 'user' }
     ]
   },
 

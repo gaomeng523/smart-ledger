@@ -17,6 +17,16 @@ function month(month, options) {
   });
 }
 
+/** 月汇总和逐日收支，共用账单筛选条件，不传分页参数。 */
+function daily(query, options) {
+  return request({
+    url: '/api/bill/stat/daily',
+    method: 'GET',
+    data: query || {},
+    silent: !!(options && options.silent)
+  });
+}
+
 /**
  * 分类占比统计
  * @param {string} month yyyy-MM
@@ -58,4 +68,4 @@ function trend(range, options) {
   });
 }
 
-module.exports = { month, category, trend };
+module.exports = { month, daily, category, trend };

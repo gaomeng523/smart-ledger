@@ -2,10 +2,10 @@
  * P-09 别名词典页（V2，§4.9）
  * 关键词 → 映射目标（分类 / 渠道）；行内编辑、删除（二次确认）。
  */
-const aliasApi = require('../../../api/alias');
-const store = require('../../../store/index');
-const request = require('../../../utils/request');
-const { CODE } = require('../../../config/const');
+const aliasApi = require('../../api/alias');
+const store = require('../../store/index');
+const request = require('../../utils/request');
+const { CODE } = require('../../config/const');
 
 /** 映射目标类型 */
 const TARGET_TYPE = {

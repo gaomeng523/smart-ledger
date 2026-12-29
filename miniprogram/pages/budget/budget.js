@@ -3,32 +3,29 @@
  * 数据来源：GET /api/budget（总预算 + 分类预算，含已用/剩余/占比）
  * 本页只做本地视觉预警，不发任何订阅消息推送（F-62 本轮不做）。
  */
-const budgetApi = require('../../../api/budget');
-const store = require('../../../store/index');
-const request = require('../../../utils/request');
-const format = require('../../../utils/format');
-const { CODE } = require('../../../config/const');
+const budgetApi = require('../../api/budget');
+const store = require('../../store/index');
+const request = require('../../utils/request');
+const format = require('../../utils/format');
+const { CODE } = require('../../config/const');
 
-/** 总预算无 warnRatio 字段，取默认 0.80（§4.7-4） */
+/** 未设置预算或旧接口未返回预警比例时兜底 */
 const DEFAULT_WARN_RATIO = 0.8;
 /** slider 激活色需为具体色值，收在 data 中避免在 wxml 写死 */
 const BRAND_COLOR = '#07C160';
 
-/**
- * 进度条三档（§4.7-3）：
- * ratio < warnRatio → normal；>= warnRatio → warn；> 1 → over
- */
-function barLevel(ratio, warnRatio) {
-  const r = Number(ratio) || 0;
-  const w = Number(warnRatio);
-  const threshold = isFinite(w) && w > 0 ? w : DEFAULT_WARN_RATIO;
-  if (r > 1) {
-    return 'over';
-  }
-  if (r >= threshold) {
-    return 'warn';
-  }
-  return 'normal';
+function warnPercent(ratio) {
+  const value = Number(ratio);
+  return Math.round((isFinite(value) && value > 0 ? value : DEFAULT_WARN_RATIO) * 100);
+}
+
+/** 金额按分、预警比例按整数百分数比较，usedRatio 只用于展示。 */
+function barLevel(used, amount, percent) {
+  const usedCents = Math.round(Number(used) * 100);
+  const budgetCents = Math.round(Number(amount) * 100);
+  if (!(budgetCents > 0)) return 'normal';
+  if (usedCents > budgetCents) return 'over';
+  return usedCents * 100 >= budgetCents * percent ? 'warn' : 'normal';
 }
 
 /** 进度条填充宽度（%），超支封顶 100 */
@@ -49,12 +46,14 @@ Page({
     dict: null,
 
     // 总预算视图
+    hasTotalBudget: false,
     totalBudgetText: '0.00',
     totalRemainText: '0.00',
     totalPercentText: '0%',
     totalPercent: 0,
     totalLevel: 'normal',
     totalOver: false,
+    totalWarnPercent: 80,
 
     // 分类预算视图
     items: [],
@@ -120,10 +119,13 @@ Page({
     const totalBudget = Number(dto && dto.totalBudget) || 0;
     const totalRemain = Number(dto && dto.totalRemain) || 0;
     const totalRatio = Number(dto && dto.usedRatio) || 0;
+    const totalWarnPercent = warnPercent(dto && dto.totalWarnRatio);
+    const totalLevel = barLevel(dto && dto.totalUsed, totalBudget, totalWarnPercent);
     const rawItems = (dto && dto.items) || [];
 
     const items = rawItems.map((it) => {
       const ratio = Number(it.usedRatio) || 0;
+      const level = barLevel(it.used, it.amount, warnPercent(it.warnRatio));
       return {
         budgetId: it.budgetId,
         categoryCode: it.categoryCode,
@@ -132,8 +134,8 @@ Page({
         usedText: format.formatMoney(it.used),
         percentText: format.ratioToPercent(ratio, 0),
         percent: barWidth(ratio),
-        level: barLevel(ratio, it.warnRatio),
-        over: ratio > 1
+        level,
+        over: level === 'over'
       };
     });
 
@@ -144,12 +146,14 @@ Page({
       loading: false,
       empty,
       items,
+      hasTotalBudget: totalBudget > 0,
       totalBudgetText: format.formatMoney(totalBudget),
       totalRemainText: format.formatMoney(totalRemain),
       totalPercentText: format.ratioToPercent(totalRatio, 0),
       totalPercent: barWidth(totalRatio),
-      totalLevel: barLevel(totalRatio, DEFAULT_WARN_RATIO),
-      totalOver: totalRatio > 1
+      totalWarnPercent,
+      totalLevel,
+      totalOver: totalLevel === 'over'
     };
   },
 
@@ -164,7 +168,12 @@ Page({
     this.setData({
       modalVisible: true,
       modalMode: 'total',
-      form: { amount: '', categoryCode: '', categoryName: '', warnPercent: 80 }
+      form: {
+        amount: this.data.hasTotalBudget ? this.data.totalBudgetText.replace(/,/g, '') : '',
+        categoryCode: '',
+        categoryName: '',
+        warnPercent: this.data.totalWarnPercent
+      }
     });
   },
 

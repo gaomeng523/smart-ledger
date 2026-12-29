@@ -3,10 +3,10 @@
  * 数据来源：GET /api/savings（含已存/还差/进度/状态）
  * 业务：新建/编辑心愿、存一笔、取出、删除。
  */
-const savingsApi = require('../../../api/savings');
-const request = require('../../../utils/request');
-const format = require('../../../utils/format');
-const { CODE } = require('../../../config/const');
+const savingsApi = require('../../api/savings');
+const request = require('../../utils/request');
+const format = require('../../utils/format');
+const { CODE } = require('../../config/const');
 
 /** 心愿图标：emoji 仅作为存储值，界面一律用线性图标 */
 const ICONS = [

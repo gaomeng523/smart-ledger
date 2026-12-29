@@ -2,18 +2,18 @@
   "pages": [
     "pages/index/index",
     "pages/bill/list/list",
-    "pages/stat/stat/stat",
-    "pages/mine/mine/mine",
+    "pages/stat/stat",
+    "pages/mine/mine",
     "pages/login/login",
     "pages/asset/asset",
     "pages/category/category",
     "pages/bill/detail/detail",
-    "pages/template/list/list",
-    "pages/budget/budget/budget",
-    "pages/import/import/import",
-    "pages/alias/alias/alias",
-    "pages/savings/savings/savings",
-    "pages/subscription/subscription/subscription",
+    "pages/template/template",
+    "pages/budget/budget",
+    "pages/import/import",
+    "pages/alias/alias",
+    "pages/savings/savings",
+    "pages/subscription/subscription",
     "pages/settings/settings"
   ],
   "window": {
@@ -41,11 +41,11 @@
         "text": "日历"
       },
       {
-        "pagePath": "pages/stat/stat/stat",
+        "pagePath": "pages/stat/stat",
         "text": "统计"
       },
       {
-        "pagePath": "pages/mine/mine/mine",
+        "pagePath": "pages/mine/mine",
         "text": "我的"
       }
     ]

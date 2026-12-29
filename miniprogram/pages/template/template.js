@@ -2,12 +2,12 @@
  * P-06 模板管理页（V2，§4.6）
  * 列表一键记账 + 撤销、新建 / 编辑半屏弹窗（复用 bill-form）、删除二次确认。
  */
-const templateApi = require('../../../api/template');
-const billApi = require('../../../api/bill');
-const store = require('../../../store/index');
-const request = require('../../../utils/request');
-const format = require('../../../utils/format');
-const { CODE, BILL_TYPE } = require('../../../config/const');
+const templateApi = require('../../api/template');
+const billApi = require('../../api/bill');
+const store = require('../../store/index');
+const request = require('../../utils/request');
+const format = require('../../utils/format');
+const { CODE, BILL_TYPE } = require('../../config/const');
 
 /** 撤销条展示时长（ms） */
 const UNDO_DURATION = 3000;
