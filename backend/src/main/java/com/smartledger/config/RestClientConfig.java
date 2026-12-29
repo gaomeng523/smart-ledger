@@ -17,13 +17,13 @@ public class RestClientConfig {
     private final VisionProperties visionProperties;
 
     /**
-     * DeepSeek 客户端：连接 3s / 读取 12s（可在配置中调整）。
+     * DeepSeek 客户端：连接至多 3s / 读取至多 6s。
      */
     @Bean("aiRestClient")
     public RestClient aiRestClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(aiProperties.getConnectTimeout());
-        factory.setReadTimeout(aiProperties.getReadTimeout());
+        factory.setConnectTimeout(Math.max(1, Math.min(3000, aiProperties.getConnectTimeout())));
+        factory.setReadTimeout(Math.max(1, Math.min(6000, aiProperties.getReadTimeout())));
         return RestClient.builder()
                 .baseUrl(aiProperties.getBaseUrl())
                 .requestFactory(factory)
@@ -31,13 +31,13 @@ public class RestClientConfig {
     }
 
     /**
-     * 视觉模型客户端：连接 5s / 读取 30s（可配置），走 OpenAI 兼容协议。
+     * 视觉模型客户端：连接至多 3s / 读取至多 10s，走 OpenAI 兼容协议。
      */
     @Bean("visionRestClient")
     public RestClient visionRestClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(visionProperties.getConnectTimeout());
-        factory.setReadTimeout(visionProperties.getReadTimeout());
+        factory.setConnectTimeout(Math.max(1, Math.min(3000, visionProperties.getConnectTimeout())));
+        factory.setReadTimeout(Math.max(1, Math.min(10000, visionProperties.getReadTimeout())));
         return RestClient.builder()
                 .baseUrl(visionProperties.getBaseUrl())
                 .requestFactory(factory)

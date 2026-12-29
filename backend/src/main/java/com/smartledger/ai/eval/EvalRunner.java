@@ -3,7 +3,7 @@ package com.smartledger.ai.eval;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartledger.ai.AiParseService;
-import com.smartledger.ai.DeepSeekClient;
+import com.smartledger.ai.client.DeepSeekClient;
 import com.smartledger.ai.ParseResultValidator;
 import com.smartledger.ai.PromptBuilder;
 import com.smartledger.ai.dto.DeepSeekResult;

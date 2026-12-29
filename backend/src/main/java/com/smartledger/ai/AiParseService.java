@@ -2,6 +2,8 @@ package com.smartledger.ai;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.smartledger.ai.client.DeepSeekClient;
+import com.smartledger.ai.client.VisionClient;
 import com.smartledger.ai.dto.DeepSeekResult;
 import com.smartledger.ai.rag.RagExample;
 import com.smartledger.ai.rag.RagService;

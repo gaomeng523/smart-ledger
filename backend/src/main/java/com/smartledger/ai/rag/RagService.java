@@ -15,10 +15,12 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 /**
@@ -33,10 +35,15 @@ public class RagService {
     private final EmbeddingClient embeddingClient;
     private final ObjectMapper objectMapper;
 
-    private final List<RagExample> examples = new ArrayList<>();
-    private final List<double[]> vectors = new ArrayList<>();
-    private volatile boolean attempted;
-    private volatile boolean ready;
+    static final int MAX_EXAMPLES = 500;
+    private static final long COOLDOWN_MS = 45000;
+    private final Clock clock;
+    private final AtomicBoolean loading = new AtomicBoolean();
+    private volatile long retryAt;
+    private volatile Snapshot snapshot;
+
+    private record Snapshot(List<RagExample> examples, List<double[]> vectors) {
+    }
 
     /** 查询向量缓存：同一句话短时间内重复解析不重复计费 */
     private final Cache<String, double[]> queryCache = Caffeine.newBuilder()
@@ -44,7 +51,8 @@ public class RagService {
             .maximumSize(500)
             .build();
 
-    public RagService(RagProperties properties, EmbeddingClient embeddingClient, ObjectMapper objectMapper) {
+    public RagService(RagProperties properties, EmbeddingClient embeddingClient, ObjectMapper objectMapper, Clock clock) {
+        this.clock = clock;
         this.properties = properties;
         this.embeddingClient = embeddingClient;
         this.objectMapper = objectMapper;
@@ -62,21 +70,27 @@ public class RagService {
             return new ArrayList<>();
         }
         ensureReady();
-        if (!ready) {
+        Snapshot current = snapshot;
+        if (current == null) {
             return new ArrayList<>();
         }
 
         double[] queryVector;
         try {
             queryVector = queryCache.get(query, this::embedOne);
+            if (queryVector.length != current.vectors().get(0).length) {
+                queryCache.invalidate(query);
+                return List.of();
+            }
         } catch (Exception e) {
-            log.warn("查询向量化失败，本次跳过检索: {}", e.getMessage());
+            log.warn("platform=EMBEDDING type={}", e.getClass().getSimpleName());
             return new ArrayList<>();
         }
 
+        List<RagExample> examples = current.examples();
         List<Scored> scored = new ArrayList<>(examples.size());
         for (int i = 0; i < examples.size(); i++) {
-            scored.add(new Scored(examples.get(i), cosine(queryVector, vectors.get(i))));
+            scored.add(new Scored(examples.get(i), cosine(queryVector, current.vectors().get(i))));
         }
         return scored.stream()
                 .filter(item -> item.score >= properties.getMinScore())
@@ -88,42 +102,53 @@ public class RagService {
 
     /** 示例库规模，供日志与评测使用 */
     public int size() {
-        return ready ? examples.size() : 0;
+        return snapshot == null ? 0 : snapshot.examples().size();
     }
 
     private double[] embedOne(String text) {
-        return embeddingClient.embed(List.of(text)).get(0);
+        return copyVector(embeddingClient.embed(List.of(text)).get(0));
+    }
+
+    private double[] copyVector(double[] vector) {
+        if (vector == null || vector.length == 0 || vector.length > EmbeddingClient.MAX_DIMENSIONS) {
+            throw new IllegalStateException("向量维度异常");
+        }
+        return vector.clone();
     }
 
     private void ensureReady() {
-        if (attempted) {
+        // 1. 只允许一个请求初始化，其余请求直接降级，避免排队等待。
+        if (snapshot != null || clock.millis() < retryAt || !loading.compareAndSet(false, true)) {
             return;
         }
-        synchronized (this) {
-            if (attempted) {
+        try {
+            if (snapshot != null || clock.millis() < retryAt) {
                 return;
             }
-            attempted = true;
-            try {
-                loadExamples();
-                if (examples.isEmpty()) {
-                    log.warn("RAG 示例库为空，检索能力关闭");
-                    return;
-                }
-                List<String> texts = examples.stream().map(RagExample::getText).collect(Collectors.toList());
-                vectors.addAll(embeddingClient.embed(texts));
-                ready = vectors.size() == examples.size();
-                log.info("RAG 示例库就绪: {} 条, 模型 {}", examples.size(), properties.getEmbeddingModel());
-            } catch (Exception e) {
-                log.warn("RAG 示例库初始化失败，自动降级为不检索: {}", e.getMessage());
-                examples.clear();
-                vectors.clear();
-                ready = false;
+            List<RagExample> examples = loadExamples();
+            if (examples.isEmpty()) {
+                throw new IllegalStateException("示例库为空");
             }
+            List<double[]> vectors = embeddingClient.embed(examples.stream().map(RagExample::getText).toList());
+            if (vectors.size() != examples.size()) {
+                throw new IllegalStateException("示例与向量数量不匹配");
+            }
+            // 2. 校验并复制完整向量后再发布，失败时不暴露半成品。
+            List<double[]> copies = vectors.stream().map(this::copyVector).toList();
+            if (copies.stream().anyMatch(v -> v.length != copies.get(0).length)) {
+                throw new IllegalStateException("向量维度不一致");
+            }
+            snapshot = new Snapshot(List.copyOf(examples), copies);
+        } catch (Exception e) {
+            retryAt = clock.millis() + COOLDOWN_MS;
+            log.warn("platform=EMBEDDING type={}", e.getClass().getSimpleName());
+        } finally {
+            loading.set(false);
         }
     }
 
-    private void loadExamples() throws Exception {
+    private List<RagExample> loadExamples() throws Exception {
+        List<RagExample> examples = new ArrayList<>();
         var resource = properties.getBankPath() != null && properties.getBankPath().startsWith("classpath:")
                 ? new ClassPathResource(properties.getBankPath().substring("classpath:".length()))
                 : new FileSystemResource(properties.getBankPath());
@@ -131,7 +156,7 @@ public class RagService {
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = reader.readLine()) != null) {
+            while (examples.size() < MAX_EXAMPLES && (line = reader.readLine()) != null) {
                 String trimmed = line.trim();
                 if (trimmed.isEmpty() || trimmed.startsWith("#")) {
                     continue;
@@ -149,6 +174,7 @@ public class RagService {
                         node.path("billType").asInt(0)));
             }
         }
+        return examples;
     }
 
     private double cosine(double[] a, double[] b) {

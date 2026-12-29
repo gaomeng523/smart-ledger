@@ -2,8 +2,8 @@ package com.smartledger.ai.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartledger.ai.client.ModelCallExecutor;
 import com.smartledger.config.RagProperties;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 文本向量客户端（OpenAI 兼容协议 /embeddings）。
@@ -21,23 +22,25 @@ import java.util.Map;
  * <p>用于把「示例库」和「用户输入」映射到同一向量空间，做相似度召回。
  * 与对话模型解耦，换供应商只需改 base-url / embedding-model。</p>
  */
-@Slf4j
 @Component
 public class EmbeddingClient {
 
     /** 百炼单次最多 10 条文本 */
     private static final int BATCH_SIZE = 10;
 
+    static final int MAX_DIMENSIONS = 4096;
+    private final ModelCallExecutor calls;
     private final RestClient restClient;
     private final RagProperties properties;
     private final ObjectMapper objectMapper;
 
-    public EmbeddingClient(RagProperties properties, ObjectMapper objectMapper) {
+    public EmbeddingClient(RagProperties properties, ObjectMapper objectMapper, ModelCallExecutor calls) {
+        this.calls = calls;
         this.properties = properties;
         this.objectMapper = objectMapper;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(properties.getConnectTimeout());
-        factory.setReadTimeout(properties.getReadTimeout());
+        factory.setConnectTimeout(Math.max(1, Math.min(1000, properties.getConnectTimeout())));
+        factory.setReadTimeout(Math.max(1, Math.min(2000, properties.getReadTimeout())));
         this.restClient = RestClient.builder()
                 .baseUrl(properties.getBaseUrl())
                 .requestFactory(factory)
@@ -51,10 +54,14 @@ public class EmbeddingClient {
         if (texts == null || texts.isEmpty()) {
             return new ArrayList<>();
         }
+        // 多个批次共用初始化预算，单条检索失败时及时让出主模型调用时间。
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(texts.size() == 1 ? 1500 : 3800);
         List<double[]> vectors = new ArrayList<>(texts.size());
         for (int from = 0; from < texts.size(); from += BATCH_SIZE) {
             int to = Math.min(from + BATCH_SIZE, texts.size());
-            vectors.addAll(embedBatch(texts.subList(from, to)));
+            List<String> batch = texts.subList(from, to);
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            vectors.addAll(calls.execute(ModelCallExecutor.Platform.EMBEDDING, remaining, 0, () -> embedBatch(batch)));
         }
         return vectors;
     }
@@ -87,8 +94,14 @@ public class EmbeddingClient {
             for (JsonNode item : data) {
                 int index = item.path("index").asInt(0);
                 JsonNode embedding = item.path("embedding");
+                if (!embedding.isArray() || embedding.isEmpty() || embedding.size() > MAX_DIMENSIONS) {
+                    throw new IllegalStateException("向量维度异常");
+                }
                 double[] vector = new double[embedding.size()];
                 for (int i = 0; i < vector.length; i++) {
+                    if (!embedding.get(i).isNumber() || !Double.isFinite(embedding.get(i).asDouble())) {
+                        throw new IllegalStateException("向量数值异常");
+                    }
                     vector[i] = embedding.get(i).asDouble();
                 }
                 if (index >= 0 && index < ordered.length) {
@@ -104,8 +117,7 @@ public class EmbeddingClient {
             }
             return result;
         } catch (Exception e) {
-            log.warn("向量化失败: {}", e.getMessage());
-            throw new IllegalStateException("向量化失败", e);
+            throw new IllegalStateException("向量化失败");
         }
     }
 }

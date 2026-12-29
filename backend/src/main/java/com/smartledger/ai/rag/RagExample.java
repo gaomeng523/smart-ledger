@@ -1,15 +1,13 @@
 package com.smartledger.ai.rag;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Value;
 
 import java.math.BigDecimal;
 
 /**
  * 检索示例：一条已标注的历史记账文本。
  */
-@Data
-@AllArgsConstructor
+@Value
 public class RagExample {
 
     /** 历史文本，如「瑞幸生椰拿铁 19」 */

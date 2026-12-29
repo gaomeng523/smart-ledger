@@ -3,7 +3,7 @@ package com.smartledger.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.smartledger.ai.DeepSeekClient;
+import com.smartledger.ai.client.DeepSeekClient;
 import com.smartledger.ai.dto.DeepSeekResult;
 import com.smartledger.common.util.DateUtils;
 import com.smartledger.config.AiProperties;

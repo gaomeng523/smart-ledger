@@ -1,7 +1,7 @@
 package com.smartledger.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.smartledger.ai.DeepSeekClient;
+import com.smartledger.ai.client.DeepSeekClient;
 import com.smartledger.ai.dto.DeepSeekResult;
 import com.smartledger.ai.dto.ReportAiResponse;
 import com.smartledger.common.util.DateUtils;

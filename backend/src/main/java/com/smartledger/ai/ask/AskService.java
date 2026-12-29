@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import com.smartledger.ai.DeepSeekClient;
+import com.smartledger.ai.client.DeepSeekClient;
 import com.smartledger.ai.dto.DeepSeekResult;
 import com.smartledger.common.enums.ErrorCode;
 import com.smartledger.common.exception.BizException;
