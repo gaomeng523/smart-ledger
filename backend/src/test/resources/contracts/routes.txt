@@ -1,0 +1,47 @@
+DELETE /api/alias (aliasId! Long) -> R<Void>
+DELETE /api/bill/delete (billId! Long) -> R<Void>
+DELETE /api/budget (budgetId! Long) -> R<Void>
+DELETE /api/savings (id! Long) -> R<Void>
+DELETE /api/subscription (id! Long) -> R<Void>
+DELETE /api/template (templateId! Long) -> R<Void>
+GET /api/alias () -> R<List<AliasDTO>>
+GET /api/bill/detail (billId! Long) -> R<BillDTO>
+GET /api/bill/list (BillListQuery) -> R<PageResult<BillDTO>>
+GET /api/bill/stat/category (month? String, billType=0 Integer, parentCode? String) -> R<StatCategoryDTO>
+GET /api/bill/stat/daily (BillListQuery) -> R<StatDailyDTO>
+GET /api/bill/stat/month (month? String) -> R<StatMonthDTO>
+GET /api/bill/stat/trend (range=6 Integer) -> R<StatTrendDTO>
+GET /api/bill/tag/suggest () -> R<TagSuggestDTO>
+GET /api/budget (month? String) -> R<BudgetDTO>
+GET /api/dict/all () -> R<DictResponse>
+GET /api/export/bill (startDate? String, endDate? String, HttpServletResponse) -> void
+GET /api/health () -> R<Map<String, Object>>
+GET /api/insight/after-save (billId! Long) -> R<List<InsightDTO>>
+GET /api/insight/month (month? String) -> R<List<InsightDTO>>
+GET /api/report/month (month? String) -> R<MonthReportDTO>
+GET /api/savings () -> R<List<SavingsGoalDTO>>
+GET /api/subscription () -> R<List<SubscriptionDTO>>
+GET /api/subscription/suggest () -> R<List<SubscriptionCandidateDTO>>
+GET /api/template () -> R<List<TemplateDTO>>
+GET /api/upload/image (path! String) -> ResponseEntity<byte[]>
+POST /api/ai/ask (body! AskRequest) -> R<AskAnswerDTO>
+POST /api/alias (body! AliasSaveRequest) -> R<AliasDTO>
+POST /api/bill/import (file! MultipartFile, sourceType! String, dryRun=false boolean) -> R<ImportResultDTO>
+POST /api/bill/parse (body! BillParseRequest) -> R<ParseResultDTO>
+POST /api/bill/parse-image (file! MultipartFile) -> R<ParseResultDTO>
+POST /api/bill/save (body! BillSaveRequest) -> R<SaveResultDTO>
+POST /api/budget (body! BudgetSaveRequest) -> R<BudgetDTO>
+POST /api/import/rollback (importId! Long) -> R<Void>
+POST /api/savings (body! SavingsGoalSaveRequest) -> R<SavingsGoalDTO>
+POST /api/savings/amount (body! SavingsAmountRequest) -> R<SavingsGoalDTO>
+POST /api/subscription (body! SubscriptionSaveRequest) -> R<SubscriptionDTO>
+POST /api/template (body! TemplateSaveRequest) -> R<TemplateDTO>
+POST /api/template/use (templateId! Long) -> R<TemplateUseResultDTO>
+POST /api/upload/image (file! MultipartFile) -> R<UploadResultDTO>
+POST /api/user/reset () -> R<Void>
+POST /api/wx/login (body! WxLoginRequest) -> R<LoginResponse>
+PUT /api/alias (body! AliasUpdateRequest) -> R<Void>
+PUT /api/bill/update (body! BillUpdateRequest) -> R<Void>
+PUT /api/savings (body! SavingsGoalSaveRequest) -> R<SavingsGoalDTO>
+PUT /api/subscription (body! SubscriptionUpdateRequest) -> R<SubscriptionDTO>
+PUT /api/template (body! TemplateUpdateRequest) -> R<Void>

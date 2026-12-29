@@ -1,0 +1,65 @@
+IN AliasSaveRequest keyword:String, targetCode:String, targetType:Integer
+IN AliasUpdateRequest aliasId:Long, keyword:String, targetCode:String, targetType:Integer
+IN AskRequest question:String
+IN BillListQuery amountMax:BigDecimal, amountMin:BigDecimal, billType:Integer, categoryCode:String, dateEnd:String, dateStart:String, keyword:String, month:String, page:Integer, payChannelCode:String, size:Integer, source:Integer, tag:String
+IN BillParseRequest text:String
+IN BillSaveRequest amount:BigDecimal, billType:Integer, categoryCode:String, confidence:BigDecimal, force:Boolean, imageUrl:String, payChannelCode:String, recordDate:String, recordText:String, remark:String, requestId:String, source:Integer, tags:List<String>
+IN BillUpdateRequest amount:BigDecimal, billId:Long, billType:Integer, categoryCode:String, confidence:BigDecimal, imageUrl:String, payChannelCode:String, recordDate:String, recordText:String, remark:String, source:Integer, tags:List<String>
+IN BudgetSaveRequest amount:BigDecimal, budgetMonth:String, categoryCode:String, warnRatio:BigDecimal
+IN SavingsAmountRequest amount:BigDecimal, id:Long, withdraw:Boolean
+IN SavingsGoalSaveRequest categoryCode:String, dueDate:String, icon:String, id:Long, targetAmount:BigDecimal, title:String
+IN SubscriptionSaveRequest avgAmount:BigDecimal, categoryCode:String, cycleDays:Integer, nextDate:String, payChannelCode:String, title:String
+IN SubscriptionUpdateRequest avgAmount:BigDecimal, cycleDays:Integer, id:Long, nextDate:String, status:Integer, title:String
+IN TemplateSaveRequest amount:BigDecimal, billType:Integer, categoryCode:String, payChannelCode:String, remark:String, title:String
+IN TemplateUpdateRequest amount:BigDecimal, billType:Integer, categoryCode:String, payChannelCode:String, remark:String, templateId:Long, title:String
+IN WxLoginRequest code:String, nickname:String
+OUT AliasDTO aliasId:Long, hitCount:Integer, keyword:String, targetCode:String, targetName:String, targetType:Integer
+OUT AskAnswerDTO answer:String, latencyMs:long, rows:List<Map<String,Object>>, sql:String
+OUT BillDTO amount:BigDecimal, billId:Long, billType:Integer, categoryCode:String, categoryName:String, confidence:BigDecimal, createTime:LocalDateTime, imageUrl:String, payChannelCode:String, payChannelName:String, recordDate:String, recordText:String, remark:String, source:Integer, tags:List<String>, updateTime:LocalDateTime
+OUT BudgetDTO items:List<BudgetDTO$Item>, month:String, totalBudget:BigDecimal, totalRemain:BigDecimal, totalUsed:BigDecimal, totalWarnRatio:BigDecimal, usedRatio:BigDecimal
+OUT BudgetDTO$Item amount:BigDecimal, budgetId:Long, categoryCode:String, categoryName:String, remain:BigDecimal, used:BigDecimal, usedRatio:BigDecimal, warnRatio:BigDecimal
+OUT CategoryNodeDTO billType:Integer, children:List<DictItemDTO>, code:String, icon:String, name:String
+OUT DictItemDTO billType:Integer, code:String, icon:String, level:Integer, name:String, parentCode:String, sortNo:Integer
+OUT DictResponse categories:List<DictItemDTO>, categoryTree:List<CategoryNodeDTO>, channels:List<DictItemDTO>
+OUT DuplicateResultDTO candidates:List<DuplicateResultDTO$Candidate>
+OUT DuplicateResultDTO$Candidate amount:BigDecimal, billId:Long, categoryName:String, recordDate:String
+OUT ImportResultDTO failCount:Integer, failDetail:List<ImportResultDTO$FailItem>, importId:Long, successCount:Integer, totalCount:Integer
+OUT ImportResultDTO$FailItem line:int, reason:String
+OUT InsightDTO body:String, level:String, title:String, type:String
+OUT LoginResponse expiresIn:long, isNewUser:Boolean, token:String
+OUT MonthReportDTO aiEnabled:Boolean, aiGenerated:Boolean, highlights:List<String>, month:String, stats:MonthReportDTO$Stats, suggestions:List<String>, summary:String
+OUT MonthReportDTO$Category amount:BigDecimal, categoryCode:String, categoryName:String, ratio:BigDecimal
+OUT MonthReportDTO$Stats avgExpense:BigDecimal, balance:BigDecimal, billCount:Long, expense:BigDecimal, expenseMom:BigDecimal, income:BigDecimal, topCategories:List<MonthReportDTO$Category>
+OUT PageResult page:long, pages:long, records:List<Object>, size:long, total:long
+OUT ParseResultDTO amount:BigDecimal, billType:Integer, categoryCode:String, categoryName:String, confidence:BigDecimal, imageUrl:String, missingFields:List<String>, needConfirm:Boolean, payChannelCode:String, payChannelName:String, recordDate:String, remark:String
+OUT R code:int, data:Object, message:String, timestamp:long
+OUT SaveResultDTO billId:Long, duplicated:boolean, insights:List<InsightDTO>
+OUT SavingsGoalDTO achieved:boolean, categoryCode:String, categoryName:String, daysLeft:Long, dueDate:String, icon:String, id:Long, progressPercent:Integer, remainAmount:BigDecimal, savedAmount:BigDecimal, status:Integer, statusText:String, targetAmount:BigDecimal, title:String
+OUT StatCategoryDTO billType:Integer, items:List<StatCategoryDTO$Item>, month:String, parentCode:String, total:BigDecimal
+OUT StatCategoryDTO$Item amount:BigDecimal, categoryCode:String, categoryName:String, ratio:BigDecimal
+OUT StatDailyDTO balance:BigDecimal, billCount:long, days:List<StatDailyDTO$Item>, expense:BigDecimal, expenseCount:long, income:BigDecimal, month:String
+OUT StatDailyDTO$Item billCount:long, date:String, expense:BigDecimal, expenseCount:long, income:BigDecimal
+OUT StatMonthDTO balance:BigDecimal, billCount:Long, expense:BigDecimal, income:BigDecimal, month:String
+OUT StatTrendDTO expenseYoy:BigDecimal, incomeYoy:BigDecimal, items:List<StatTrendDTO$Item>, range:Integer
+OUT StatTrendDTO$Item balance:BigDecimal, expense:BigDecimal, expenseMom:BigDecimal, income:BigDecimal, incomeMom:BigDecimal, month:String
+OUT SubscriptionCandidateDTO avgAmount:BigDecimal, categoryCode:String, categoryName:String, cycleDays:Integer, cycleText:String, nextDate:String, occurrences:Integer, payChannelCode:String, payChannelName:String, title:String
+OUT SubscriptionDTO avgAmount:BigDecimal, categoryCode:String, categoryName:String, cycleDays:Integer, cycleText:String, daysToNext:Long, dueState:String, id:Long, nextDate:String, payChannelCode:String, payChannelName:String, sampleCount:Integer, status:Integer, title:String
+OUT TagSuggestDTO tags:List<String>
+OUT TemplateDTO amount:BigDecimal, billType:Integer, categoryCode:String, categoryName:String, payChannelCode:String, payChannelName:String, remark:String, sortNo:Integer, templateId:Long, title:String, useCount:Integer
+OUT TemplateUseResultDTO billId:Long
+OUT UploadResultDTO url:String
+CODE SUCCESS 0 success
+CODE PARAM_ERROR 400 参数校验失败
+CODE UNAUTHORIZED 401 未登录或登录已失效
+CODE FORBIDDEN 403 越权访问
+CODE NOT_FOUND 404 资源不存在
+CODE TOO_MANY_REQUESTS 429 请求过于频繁
+CODE SYSTEM_ERROR 500 系统异常，请稍后重试
+CODE WX_LOGIN_FAILED 1001 微信登录失败
+CODE AI_PARSE_FAILED 1002 AI 解析失败，请手动确认
+CODE AI_OUTPUT_INVALID 1003 AI 输出格式非法
+CODE AMOUNT_UNRECOGNIZED 1004 金额无法识别，请手动补充
+CODE DUPLICATE_BILL 1005 疑似重复记账
+CODE IMPORT_FORMAT_ERROR 1006 导入文件格式错误
+CODE PARSE_TOO_FREQUENT 1007 解析过于频繁，请稍后再试
+CODE AI_SQL_REJECTED 1008 查询语句未通过安全校验
