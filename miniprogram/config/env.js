@@ -11,8 +11,8 @@
 const ENV = 'prod';
 
 const BASE_URL_MAP = {
-  // 真机预览必须用电脑局域网 IP（127.0.0.1 在手机上指手机自己）
-  dev: 'http://10.62.36.59:8080',
+  // 真机联调时替换为电脑的局域网地址，提交前恢复为回环地址
+  dev: 'http://127.0.0.1:8080',
   // 正式环境：已备案域名 + HTTPS（Nginx 443 反代到本机 8080）
   prod: 'https://api.gmenggmeng.cn'
 };
